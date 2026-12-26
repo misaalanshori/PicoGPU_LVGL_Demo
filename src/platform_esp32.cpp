@@ -258,7 +258,10 @@ static int write_serial(void *, const char *text, int len) {
 
 void setup() {
     Serial.begin(115200);
-    Serial.setTxTimeoutMs(0); // drop text that nobody reads instead of waiting
+    // Text that nobody reads is dropped after this time, once, and then without waiting.
+    // Not 0: HWCDC::write() counts down from it and only then compares with 0, so that
+    // the program would stand still as soon as the buffer is full.
+    Serial.setTxTimeoutMs(20);
     pinMode(BUTTON_PIN, INPUT_PULLUP);
     s_flash.begin("demo");
 
