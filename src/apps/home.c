@@ -57,11 +57,11 @@ void home_open(const app_t *selected) {
     lv_obj_set_style_text_align(network, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(network, LV_ALIGN_TOP_MID, 0, 244);
 
-    /* Right: three columns, four rows */
-    const int w = 124, h = 94, gap = 8, x0 = 240, y0 = 8;
+    /* Right: four columns, four rows */
+    const int w = 91, h = 94, gap = 8, x0 = 240, y0 = 8;
     lv_obj_t *first = NULL;
     for (int i = 0; i < home_app_count; i++) {
-        lv_obj_t *t = add_tile(part, &home_apps[i], x0 + i % 3 * (w + gap), y0 + i / 3 * (h + gap), w, h);
+        lv_obj_t *t = add_tile(part, &home_apps[i], x0 + i % 4 * (w + gap), y0 + i / 4 * (h + gap), w, h);
         if (&home_apps[i] == selected) first = t;
     }
     home_tick();

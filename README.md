@@ -17,9 +17,14 @@ drawing into commands for the GPU.
 | System | Speed, memory, Wi-Fi |
 | Flappy | One button is enough |
 | Water, Pipes, Landscape, Raytracer | Moving pictures that the ESP32 computes and the GPU enlarges |
+| Screens | A landscape in all 28 resolutions of PicoGPU, up to 1920x1080 at 60 Hz and 2560x1440 at 30 Hz. Click, left and right: the next one. Up and down: other colors |
 | GPU Lab | All 18 demos of [PicoGPU_Demo](https://github.com/misaalanshori/PicoGPU_Demo), each as an app |
 | Slideshow | The 18 demos in turn |
 | Help | Button and remote |
+
+![Four of the 28 resolutions: 65,536, 16, 4 and 2 colors](docs/screens.jpg)
+
+*Screens, recorded from the HDMI output: 320x240 with 65,536 colors, 1280x720 with 16, 1600x900 with 4, and 1920x1080 in black and white.*
 
 ## One button
 
@@ -63,7 +68,7 @@ same commands, except while the notes are open.
 ## Run it
 
 You need the [boards and wires of PicoGPU](https://github.com/misaalanshori/PicoGPU/blob/main/RUNNING.md#3-run-it-on-the-boards)
-with firmware 1.3.0 or newer, [PlatformIO](https://platformio.org), and
+with firmware 1.4.0 or newer, [PlatformIO](https://platformio.org), and
 `PicoGPU_LVGL_Driver` next to this folder.
 
 For the web remote, tell it your Wi-Fi (2.4 GHz). Git ignores the new file, so your

@@ -22,6 +22,8 @@ a = ap.parse_args()
 source = (pathlib.Path(__file__).resolve().parent.parent / "src/apps.c").read_text(encoding="utf8")
 HOME = re.findall(r'^    \{ "(\w+)"', source, re.M)
 LAB = re.findall(r'^    SCENE\(\d+, +"(\w+)"', source, re.M)
+screens = (pathlib.Path(__file__).resolve().parent.parent / "src/scenes/screens.cpp").read_text(encoding="utf8")
+SCREENS = len(re.findall(r"\{ GPU_PROFILE_", screens))
 
 ESPRESSIF = 0x303A
 port = a.port or next((p.device for p in serial.tools.list_ports.comports() if p.vid == ESPRESSIF), None)
@@ -72,8 +74,12 @@ def go_home(): press(1.5); run(0.5)
 
 def expect(app):
     run(0.2)
-    opened = [t.split()[1] for t in lines if t.startswith("[app] ")]
-    if not opened or opened[-1] != app:
+    for _ in range(15):          # a busy PC gets the messages later
+        opened = [t.split()[1] for t in lines if t.startswith("[app] ")]
+        if opened and opened[-1] == app:
+            break
+        run(0.1)
+    else:
         problems.append(f"{app} did not open")
     say(f"STEP {app}")
 
@@ -96,6 +102,9 @@ for i in range(len(HOME)):
         continue
     expect(app)
     click(2); run(a.stay)
+    if app == "screens":
+        for _ in range(SCREENS):
+            click(); run(a.stay)
     if app == "lab" and not a.skip_lab:
         click(len(LAB) + 1 - 2)  # round to the first one: the way back is selected too
         hold(); expect(LAB[0])

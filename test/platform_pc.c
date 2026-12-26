@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
 
     /* Everything with the button: open, select, press, go home */
     click(); run(200);                show("home-second");
-    for (int i = 0; i < 11; i++) click();
+    for (int i = 1; i < home_app_count; i++) click();
     down = true; run(300);            show("home-holding");
     run(300); down = false; run(500); expect("clock"); show("clock");
     press(700); run(1500);            show("clock-running");
@@ -145,6 +145,13 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 9; i++) { char text[40]; press(40); run(340); snprintf(text, sizeof text, "flappy-%d", i); show(text); }
     run(3000);                        show("flappy-over");
 
+    /* All resolutions, and other colors */
+    visit("screens");
+    for (int i = 0; i < 28; i++) { run(i % 4 * 200); tell("key right"); }
+    for (int i = 0; i < 5; i++) { run(50); tell(i % 2 ? "key left" : "key down"); }
+    tell("key back"); run(400); expect("home"); show("home-after-screens");
+    if (test_gpu_stats.foreign < 28) { printf("not all resolutions were shown\n"); exit(1); }
+
     /* The lab: all demos, forwards with the button, then back */
     visit("lab");                     show("lab");
     press(700); run(300); expect("boot");
@@ -155,7 +162,7 @@ int main(int argc, char **argv) {
     if (!strstr(state, "\"auto\":1")) { printf("no slideshow: %s\n", state); exit(1); }
     run(4500); expect("profiles");
     tell("key back"); run(400); expect("home"); show("home-after-slideshow");
-    if (test_gpu_stats.foreign < 8) { printf("the demos did not run\n"); exit(1); }
+    if (test_gpu_stats.foreign < 36) { printf("the demos did not run\n"); exit(1); }
 
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);

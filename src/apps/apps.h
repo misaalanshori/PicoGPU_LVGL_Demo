@@ -54,6 +54,12 @@ void scene_close(void);
 void scene_tick(void);
 bool scene_key(app_key_t key);
 
+/* A picture in every resolution, see scenes/screens.cpp */
+void screens_open(const app_t *app);
+void screens_close(void);
+void screens_tick(void);
+bool screens_key(app_key_t key);
+
 #ifdef __cplusplus
 }
 #endif

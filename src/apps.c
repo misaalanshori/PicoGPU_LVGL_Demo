@@ -21,6 +21,7 @@ const app_t home_apps[] = {
     { "pipes",     "Pipes",      "The old screensaver",      LV_SYMBOL_SHUFFLE,   0xE02080, .action = "start again", .open = visual_open, .close = visual_close, .tick = visual_tick, .key = visual_key, .arg = 1 },
     { "landscape", "Landscape",  "A flight over hills",      LV_SYMBOL_IMAGE,     0x008000, .action = "beep", .open = visual_open, .close = visual_close, .tick = visual_tick, .key = visual_key, .arg = 2 },
     { "raytracer", "Raytracer",  "Mirrors and glass",        LV_SYMBOL_EYE_OPEN,  0x8040C0, .action = "beep", .open = visual_open, .close = visual_close, .tick = visual_tick, .key = visual_key, .arg = 3 },
+    { "screens",   "Screens",    "28 resolutions",           LV_SYMBOL_VIDEO,     0xC000C0, .action = "next", .open = screens_open, .close = screens_close, .tick = screens_tick, .fast = true, .key = screens_key },
     { "lab",       "GPU Lab",    "18 demos of PicoGPU",      LV_SYMBOL_DIRECTORY, 0xC02000, .open = lab_open, .close = lab_close },
     { "slideshow", "Slideshow",  "All demos in turn",        LV_SYMBOL_PLAY,      0x0040C0, .action = "next", .open = scene_open, .close = scene_close, .tick = scene_tick, .key = scene_key, .arg = SLIDESHOW },
     { "help",      "Help",       "Button and remote",        LV_SYMBOL_KEYBOARD,  0x4080C0, .open = help_open, .close = help_close, .tick = help_tick },
@@ -31,7 +32,7 @@ const int home_app_count = sizeof home_apps / sizeof home_apps[0];
     { id, name, about, symbol, color, .action = "next demo", .open = scene_open, .close = scene_close, .tick = scene_tick, .fast = true, .key = scene_key, .arg = number }
 const app_t lab_apps[] = {
     SCENE(0,  "boot",       "Boot",          "Reset and features",        LV_SYMBOL_POWER,     0x0040C0),
-    SCENE(1,  "profiles",   "Profiles",      "All six video modes",        LV_SYMBOL_VIDEO,     0x0040C0),
+    SCENE(1,  "profiles",   "Profiles",      "Six of the video modes",     LV_SYMBOL_VIDEO,     0x0040C0),
     SCENE(2,  "dither",     "Dithering",     "None, 2x2, 4x4",             LV_SYMBOL_IMAGE,     0x008000),
     SCENE(3,  "blend",      "Blend modes",   "XOR, OR, AND",              LV_SYMBOL_COPY,      0x008000),
     SCENE(4,  "primitives", "Primitives",    "16 shapes and lines",        LV_SYMBOL_EDIT,      0xE06000),
