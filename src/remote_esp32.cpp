@@ -83,18 +83,33 @@ static void copy_state(char *to) {
     xSemaphoreGive(s_state_lock);
 }
 
-// In the server's task
+// In the server's task, which is the only one: while it waited for a phone that sleeps or
+// has left the Wi-Fi, nobody else got an answer. So nothing here waits. A page that has not
+// even room for this is not listening; it connects again by itself once it does.
 static void send_state(void *) {
-    char state[MAX_STATE];
+    uint8_t frame[4 + MAX_STATE] = { 0x81 }; // text, in one piece
+    char *const state = (char *)frame + 4;
     copy_state(state);
-    httpd_ws_frame_t frame = {};
-    frame.type = HTTPD_WS_TYPE_TEXT;
-    frame.payload = (uint8_t *)state;
-    frame.len = strlen(state);
+    const size_t len = strlen(state);
+    size_t header = 2;
+    if (len < 126) {
+        frame[1] = (uint8_t)len;
+        memmove(frame + 2, state, len);
+    } else {
+        header = 4;
+        frame[1] = 126;
+        frame[2] = (uint8_t)(len >> 8);
+        frame[3] = (uint8_t)len;
+    }
+    const ssize_t total = (ssize_t)(header + len);
     int fds[CONFIG_LWIP_MAX_SOCKETS];
     const int n = open_pages(fds, CONFIG_LWIP_MAX_SOCKETS);
-    for (int i = 0; i < n; i++) httpd_ws_send_frame_async(s_server, fds[i], &frame);
-    s_visitors = n;
+    int listening = 0;
+    for (int i = 0; i < n; i++) {
+        if (send(fds[i], frame, (size_t)total, MSG_DONTWAIT) == total) listening++;
+        else httpd_sess_trigger_close(s_server, fds[i]);
+    }
+    s_visitors = listening;
 }
 
 void remote_publish(const char *state) {
