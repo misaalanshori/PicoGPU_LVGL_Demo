@@ -6,7 +6,7 @@
 
 Needs pyserial. Prints what the board says, with the time in seconds, and the steps of
 the tour. Fails if an app did not open, the board restarted, the sound was interrupted,
-a transfer was lost, or the GPU was reset.
+a transfer was lost, the GPU was reset, or the board waits when nobody reads its messages.
 """
 import argparse, pathlib, re, sys, time
 import serial, serial.tools.list_ports
@@ -16,6 +16,7 @@ ap.add_argument("--port")
 ap.add_argument("--log")
 ap.add_argument("--stay", type=float, default=1, help="seconds in each app")
 ap.add_argument("--skip-lab", action="store_true")
+ap.add_argument("--skip-tour", action="store_true", help="only see if the board minds that nobody reads")
 a = ap.parse_args()
 
 # The apps in the order of the button
@@ -84,7 +85,28 @@ def expect(app):
     say(f"STEP {app}")
 
 
+def finish():
+    print("\n".join(problems) or "PASS")
+    sys.exit(bool(problems))
+
+
+# Most of the time no computer reads the messages. Here they fill the buffer in two seconds.
 run(1)
+s.close()
+time.sleep(8)
+s.open()
+before = len(lines)
+run(3)
+# The GPU's 60 frames a second also count the time that a report itself has to wait
+pauses = [max(int(m[2]) / 60 - int(m[1]) / 1000, int(m[3]) / 1e6)
+          for m in (re.search(r"\] (\d+) ms: video (\d+), .*longest (\d+) us", t) for t in lines[before:]) if m]
+if not pauses:
+    problems.append("no reports: is the board_test program on the board?")
+elif max(pauses) > 1:
+    problems.append(f"the board stood still for {max(pauses):.1f} s because nobody read its messages")
+if a.skip_tour or problems:
+    finish()
+
 go_home()                       # if an app is open
 go_home()                       # from the lab
 hold()                          # opens what is selected; back home that app is selected
@@ -127,5 +149,4 @@ elif numbers[-1][1:] != numbers[0][1:]:
 # The count starts again with each profile
 if any(int(b[0]) > int(a_[0]) for a_, b in zip(numbers, numbers[1:])):
     problems.append("the sound was interrupted")
-print("\n".join(problems) or "PASS")
-sys.exit(bool(problems))
+finish()
