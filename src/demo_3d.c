@@ -1,4 +1,5 @@
 #include "shared_state.h"
+#include "platform.h"
 #include <math.h>
 #include <string.h>
 
@@ -49,42 +50,18 @@ typedef struct {
     float sh;
 } visible_tree_t;
 
-void update_terrain_simulation(void) {
-    if (!img_water) return;
-    
-    static float cam_x = 0.0f;
-    static float cam_y = 0.0f;
-    static float cam_angle = 0.0f;
-    
-    // Autopilot movement
-    cam_x += cosf(cam_angle) * 1.2f;
-    cam_y += sinf(cam_angle) * 1.2f;
-    cam_angle += 0.006f;
-    
-    float cam_height = (float)get_terrain_height((int)cam_x, (int)cam_y) + 40.0f;
-    
+// Z-buffer for billboard occlusion
+static uint8_t depth_buffer[WATER_W * WATER_H];
+
+static struct { float cam_x, cam_y, cam_height, cos_c, sin_c; } view;
+
+// Each core renders every other column
+static void raycast_columns(int part) {
+    const float cam_x = view.cam_x, cam_y = view.cam_y, cam_height = view.cam_height;
+    const float cos_c = view.cos_c, sin_c = view.sin_c;
     uint16_t *pixels = (uint16_t *)water_pixel_buf;
-    
-    // Z-buffer for billboard occlusion
-    static uint8_t depth_buffer[WATER_W * WATER_H];
-    memset(depth_buffer, 255, sizeof(depth_buffer));
-    
-    // Clear buffer to sky gradient
-    for (int y = 0; y < WATER_H; y++) {
-        uint8_t r = 20;
-        uint8_t g = (uint8_t)(40 + y * 2);
-        uint8_t b = (uint8_t)(100 + y * 2);
-        uint16_t sky_color = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-        for (int x = 0; x < WATER_W; x++) {
-            pixels[y * WATER_W + x] = sky_color;
-        }
-    }
-    
-    float cos_c = cosf(cam_angle);
-    float sin_c = sinf(cam_angle);
-    
-    // 1. Raycast Terrain columns
-    for (int i = 0; i < WATER_W; i++) {
+
+    for (int i = part; i < WATER_W; i += 2) {
         float screen_x = (float)i / (float)WATER_W - 0.5f;
         float rx = cos_c - screen_x * sin_c;
         float ry = sin_c + screen_x * cos_c;
@@ -122,6 +99,47 @@ void update_terrain_simulation(void) {
             }
         }
     }
+}
+
+void update_terrain_simulation(void) {
+    if (!img_water) return;
+    
+    static float cam_x = 0.0f;
+    static float cam_y = 0.0f;
+    static float cam_angle = 0.0f;
+    
+    // Autopilot movement
+    cam_x += cosf(cam_angle) * 1.2f;
+    cam_y += sinf(cam_angle) * 1.2f;
+    cam_angle += 0.006f;
+    
+    float cam_height = (float)get_terrain_height((int)cam_x, (int)cam_y) + 40.0f;
+    
+    uint16_t *pixels = (uint16_t *)water_pixel_buf;
+    
+    memset(depth_buffer, 255, sizeof(depth_buffer));
+    
+    // Clear buffer to sky gradient
+    for (int y = 0; y < WATER_H; y++) {
+        uint8_t r = 20;
+        uint8_t g = (uint8_t)(40 + y * 2);
+        uint8_t b = (uint8_t)(100 + y * 2);
+        uint16_t sky_color = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+        for (int x = 0; x < WATER_W; x++) {
+            pixels[y * WATER_W + x] = sky_color;
+        }
+    }
+    
+    float cos_c = cosf(cam_angle);
+    float sin_c = sinf(cam_angle);
+    
+    // 1. Raycast Terrain columns
+    view.cam_x = cam_x;
+    view.cam_y = cam_y;
+    view.cam_height = cam_height;
+    view.cos_c = cos_c;
+    view.sin_c = sin_c;
+    platform_both(raycast_columns);
     
     // 2. Gather visible trees within frustum
     static visible_tree_t visible_trees[64];

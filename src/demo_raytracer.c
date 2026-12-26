@@ -1,4 +1,5 @@
 #include "shared_state.h"
+#include "platform.h"
 #include <math.h>
 
 // Raytracer global allocations
@@ -68,22 +69,24 @@ static inline float intersect_plane(Ray r, float plane_y) {
     return -1.0f;
 }
 
+// What stays the same for all rays of a picture
+static struct {
+    Vec3 light_pos, rain_light_color;
+    Vec3 sphere_centers[4];
+    Vec3 cam_pos, w, u, v;
+} scene;
+
 // Recursive raytracer shading solver (reflectivity, phong highlights, shadows)
 static Vec3 trace_ray(Ray r, int depth) {
     if (depth > 3) { // support refraction depth recursion
         return (Vec3){0.4f, 0.6f, 0.9f};
     }
     
-    Vec3 light_pos = (Vec3){3.0f * cosf(rt_light_angle), 4.0f, 3.0f + 3.0f * sinf(rt_light_angle)};
+    const Vec3 light_pos = scene.light_pos;
     Vec3 rain_light_pos = (Vec3){0.8f, -0.75f, 2.7f}; 
     
-    Vec3 sphere_centers[4] = {
-        (Vec3){0.0f, 0.3f * sinf(rt_light_angle * 3.0f), 3.0f}, 
-        (Vec3){-1.3f, -0.3f, 2.6f}, 
-        (Vec3){1.3f, -0.4f, 3.2f},  
-        (Vec3){0.0f, -0.3f, 2.0f}   
-    };
-    float sphere_radii[4] = {0.7f, 0.5f, 0.45f, 0.5f};
+    const Vec3 *const sphere_centers = scene.sphere_centers;
+    static const float sphere_radii[4] = {0.7f, 0.5f, 0.45f, 0.5f};
     
     float closest_t = 1e9f;
     int hit_object = -1; 
@@ -133,8 +136,7 @@ static Vec3 trace_ray(Ray r, int depth) {
         if (t > 0.0f && t < dist2) { in_shadow2 = true; break; }
     }
     
-    float r_time = rt_light_angle * 0.5f;
-    Vec3 rain_light_color = (Vec3){0.5f + 0.5f * sinf(r_time), 0.5f + 0.5f * sinf(r_time + 2.0944f), 0.5f + 0.5f * sinf(r_time + 4.1888f)};
+    const Vec3 rain_light_color = scene.rain_light_color;
     float attenuation = 1.8f / (1.0f + 0.8f * dist2 * dist2);
     
     if (hit_object == 3) {
@@ -199,37 +201,11 @@ static Vec3 trace_ray(Ray r, int depth) {
     return lit_color;
 }
 
-// 3D Raytracer main loop renderer (renders entire frame on Core 0)
-void update_raytracer_simulation(void) {
-    if (!img_water) return;
-    
-    rt_light_angle += 0.04f; // Orbiting light speed
-    
-    static float rt_cam_angle = 0.0f;
-    rt_cam_angle += 0.015f; // Slow camera orbit
-    
-    Vec3 scene_center = (Vec3){0.0f, -0.2f, 3.0f};
-    
-    // Zoom in and out dynamically (distance from 2.8 to 5.2)
-    float rt_cam_dist = 4.0f + 1.2f * sinf(rt_cam_angle * 0.6f);
-    
-    // Orbiting camera coordinates (with height variations)
-    Vec3 cam_pos;
-    cam_pos.x = scene_center.x + rt_cam_dist * sinf(rt_cam_angle);
-    cam_pos.y = scene_center.y + 1.0f + 0.4f * cosf(rt_cam_angle * 0.8f);
-    cam_pos.z = scene_center.z - rt_cam_dist * cosf(rt_cam_angle);
-    
-    // Compute Look-At basis vectors
-    Vec3 forward = vec3_sub(scene_center, cam_pos);
-    Vec3 w = vec3_normalize(forward);
-    
-    Vec3 world_up = (Vec3){0.0f, 1.0f, 0.0f};
-    Vec3 u = vec3_normalize(vec3_cross(world_up, w));
-    Vec3 v = vec3_cross(w, u);
-    
+static void render_rows(int part) {
+    const Vec3 cam_pos = scene.cam_pos, w = scene.w, u = scene.u, v = scene.v;
     uint16_t *pixels = (uint16_t *)water_pixel_buf;
     
-    for (int y = 0; y < WATER_H; y++) {
+    for (int y = part; y < WATER_H; y += 2) {
         float screen_y = 0.5f - (float)y / (float)WATER_H;
         screen_y *= ((float)WATER_H / (float)WATER_W);
         
@@ -257,6 +233,48 @@ void update_raytracer_simulation(void) {
             pixels[y * WATER_W + x] = (uint16_t)(((r_int & 0xF8) << 8) | ((g_int & 0xFC) << 3) | (b_int >> 3));
         }
     }
+}
+
+// 3D Raytracer main loop renderer (each core renders every other row)
+void update_raytracer_simulation(void) {
+    if (!img_water) return;
     
+    rt_light_angle += 0.04f; // Orbiting light speed
+    
+    static float rt_cam_angle = 0.0f;
+    rt_cam_angle += 0.015f; // Slow camera orbit
+    
+    Vec3 scene_center = (Vec3){0.0f, -0.2f, 3.0f};
+    
+    // Zoom in and out dynamically (distance from 2.8 to 5.2)
+    float rt_cam_dist = 4.0f + 1.2f * sinf(rt_cam_angle * 0.6f);
+    
+    // Orbiting camera coordinates (with height variations)
+    Vec3 cam_pos;
+    cam_pos.x = scene_center.x + rt_cam_dist * sinf(rt_cam_angle);
+    cam_pos.y = scene_center.y + 1.0f + 0.4f * cosf(rt_cam_angle * 0.8f);
+    cam_pos.z = scene_center.z - rt_cam_dist * cosf(rt_cam_angle);
+    
+    // Compute Look-At basis vectors
+    Vec3 forward = vec3_sub(scene_center, cam_pos);
+    Vec3 w = vec3_normalize(forward);
+    
+    Vec3 world_up = (Vec3){0.0f, 1.0f, 0.0f};
+    Vec3 u = vec3_normalize(vec3_cross(world_up, w));
+    Vec3 v = vec3_cross(w, u);
+
+    scene.light_pos = (Vec3){3.0f * cosf(rt_light_angle), 4.0f, 3.0f + 3.0f * sinf(rt_light_angle)};
+    float r_time = rt_light_angle * 0.5f;
+    scene.rain_light_color = (Vec3){0.5f + 0.5f * sinf(r_time), 0.5f + 0.5f * sinf(r_time + 2.0944f), 0.5f + 0.5f * sinf(r_time + 4.1888f)};
+    scene.sphere_centers[0] = (Vec3){0.0f, 0.3f * sinf(rt_light_angle * 3.0f), 3.0f};
+    scene.sphere_centers[1] = (Vec3){-1.3f, -0.3f, 2.6f};
+    scene.sphere_centers[2] = (Vec3){1.3f, -0.4f, 3.2f};
+    scene.sphere_centers[3] = (Vec3){0.0f, -0.3f, 2.0f};
+    scene.cam_pos = cam_pos;
+    scene.w = w;
+    scene.u = u;
+    scene.v = v;
+
+    platform_both(render_rows);
     lv_obj_invalidate(img_water);
 }

@@ -19,6 +19,9 @@ void platform_led(bool on);
 bool platform_button_down(void);             /* the BOOT button, not debounced. The platform
                                               * calls lv_port_indev_sample() every millisecond. */
 
+/* Call work(0) and work(1), at the same time if there are two cores, and wait */
+void platform_both(void (*work)(int part));
+
 /* Pictures shown by the display, 60 per second */
 uint32_t platform_video_frames(void);
 

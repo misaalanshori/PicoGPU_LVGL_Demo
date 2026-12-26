@@ -31,6 +31,28 @@ uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
 uint32_t platform_video_restarts(void) { return lv_picogpu_get_stats()->restarts; }
 
 // ---------------------------------------------------------------------------
+// The other core
+// ---------------------------------------------------------------------------
+static TaskHandle_t s_helper, s_main;
+static void (*volatile s_work)(int);
+
+static void helper_task(void *) {
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        s_work(1);
+        xTaskNotifyGive(s_main);
+    }
+}
+
+void platform_both(void (*work)(int part)) {
+    s_work = work;
+    s_main = xTaskGetCurrentTaskHandle();
+    xTaskNotifyGive(s_helper);
+    work(0);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
+
+// ---------------------------------------------------------------------------
 // Sound
 // ---------------------------------------------------------------------------
 // How many samples the GPU still has follows from the time, so asking it is only the
@@ -104,6 +126,9 @@ void setup() {
     FILE *out = funopen(nullptr, nullptr, write_serial, nullptr, nullptr);
     setvbuf(out, nullptr, _IOLBF, 256);
     stdout = out;
+
+    // Arduino's loop() runs on core 1; core 0 has time left
+    xTaskCreatePinnedToCore(helper_task, "helper", 8 * 1024, nullptr, 1, &s_helper, 0);
 
     demo_setup();
 
