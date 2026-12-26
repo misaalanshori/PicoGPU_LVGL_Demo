@@ -1,90 +1,138 @@
-/* platform.h for this PC, and a tour through the demo: every tab, every graphic
- * demo, the game, the serial port. Time only passes when the demo asks for it, so
- * both renderers get exactly the same input. */
+/* platform.h and remote.h for this PC, and a tour through all apps: with the button,
+ * with the remote, and with the serial port. Time only passes when the program asks
+ * for it, so both renderers get exactly the same input. */
+#include "app.h"
 #include "platform.h"
-#include "shared_state.h"
-#include "lv_port_disp.h"
-#include "lv_port_indev.h"
+#include "remote.h"
+#include "ui.h"
 #include "host.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static uint64_t now_us;
 static bool down;
 static const char *typed = "";
 
-uint32_t time_us_32(void) { return (uint32_t)now_us; }
-void sleep_ms(uint32_t ms) { while (ms--) { now_us += 1000; lv_port_indev_sample(); } }
+static void advance(uint32_t us) {
+    const uint64_t before = now_us / 1000;
+    now_us += us;
+    if (now_us / 1000 != before) button_sample();
+}
+uint32_t time_us_32(void) { advance(10); return (uint32_t)now_us; } /* only the demos ask, and some wait */
+uint32_t time_ms(void) { return (uint32_t)(now_us / 1000); }
+void sleep_ms(uint32_t ms) { while (ms--) advance(1000); }
 int getchar_timeout_us(uint32_t timeout_us) { (void)timeout_us; return *typed ? *typed++ : PICO_ERROR_TIMEOUT; }
 void platform_led(bool on) { (void)on; }
 bool platform_button_down(void) { return down; }
 void platform_both(void (*work)(int part)) { work(0); work(1); }
-uint32_t platform_video_frames(void) { return (uint32_t)(now_us * 60 / 1000000); }
-uint32_t platform_video_restarts(void) { return 0; }
-void lv_port_disp_init(void) { host_display(); }
+uint32_t platform_free_heap(void) { return 200 * 1024; }
 
-/* The sound is computed, since it shares the random numbers with the demos, but
- * nobody hears it */
+static struct { char key[16]; int value; } saved[8];
+int platform_load(const char *key, int otherwise) {
+    for (int i = 0; i < 8; i++) if (strcmp(saved[i].key, key) == 0) return saved[i].value;
+    return otherwise;
+}
+void platform_save(const char *key, int value) {
+    for (int i = 0; i < 8; i++) if (!saved[i].key[0] || strcmp(saved[i].key, key) == 0) { strcpy(saved[i].key, key); saved[i].value = value; return; }
+    printf("too many settings\n"); exit(1);
+}
+
+bool platform_display(void) { host_display(); return true; }
+uint32_t platform_video_frames(void) { return (uint32_t)(now_us * 60 / 1000000); }
+uint32_t platform_video_time_us(void) { return (uint32_t)(now_us - now_us % 16667); }
+void platform_set_dither(bool on) { (void)on; }
+void platform_gpu_stats(platform_gpu_stats_t *s) { *s = (platform_gpu_stats_t){ .refreshes = platform_video_frames(), .tasks = 100, .spi_mhz = 40 }; }
+
+/* The sound is computed, but nobody hears it */
 static void (*fill)(void);
 static uint64_t played;
 void platform_audio_start(void (*f)(void)) { fill = f; }
 int platform_audio_wanted(void) { return (int)(now_us * 48 / 1000 - played); }
 void platform_audio_write(const int16_t *samples, int count) { (void)samples; played += (uint64_t)count; }
 
+/* The remote */
+static const char *command;
+static remote_info_t info = { .state = REMOTE_CONNECTING, .network = "HomeNet", .name = "picogpu.local" };
+static char state[400];
+void remote_start(const char *apps_json) { if (strlen(apps_json) > 4000) { printf("the list of apps is too long\n"); exit(1); } }
+void remote_info(remote_info_t *i) { *i = info; }
+void remote_publish(const char *json) { strcpy(state, json); }
+bool remote_poll(char *line, size_t size) {
+    if (!command) return false;
+    snprintf(line, size, "%s", command);
+    command = NULL;
+    return true;
+}
+
 static void run(int ms) { for (const uint64_t end = now_us + (uint64_t)ms * 1000; now_us < end;) { demo_loop(); fill(); } }
 static void show(const char *what) { host_record(); printf("PICTURE %s\n", what); }
 static void press(int ms) { down = true; run(ms); down = false; run(30); }
-static void click(void) { press(60); run(400); }
-static void twice(void) { press(60); press(60); run(400); }
-static void next_tab(const char *name) {
-    char text[64];
-    down = true; run(850);
-    /* the tabs slide */
-    for (int i = 0; i < 4; i++) { run(50); snprintf(text, sizeof text, "%s-slide%d", name, i); show(text); }
-    down = false; run(600);
-    show(name);
+static void click(void) { press(60); }
+static void tell(const char *line) { command = line; run(40); }
+static void expect(const char *app) {
+    const char *is = app_current() ? app_current()->id : "home";
+    if (strcmp(is, app) != 0) { printf("%s is open instead of %s\n", is, app); exit(1); }
+}
+static void visit(const char *app) {
+    char line[40];
+    snprintf(line, sizeof line, "app %s", app);
+    tell(line);
+    run(400);
+    expect(app);
 }
 
 int main(int argc, char **argv) {
     host_open(argc, argv);
     demo_setup();
-    run(500);           show("dashboard");
-    click(); run(2500); show("dashboard-running");
-    twice(); click();   show("dashboard-mode");
-    typed = "{\"time\": \"07:08:09\", \"date\": \"2027-01-02\"}\n";
-    run(300);           show("dashboard-toast");
-    run(3000);          show("dashboard-synced");
+    run(500);                         show("home-connecting");
+    info.state = REMOTE_ONLINE; info.signal = -50; strcpy(info.ip, "192.168.123.45");
+    typed = "{\"time\": \"20:51:49\", \"date\": \"2026-12-26\"}\n";
+    run(600);                         show("home-toast");
+    run(3000);                        show("home");
 
-    next_tab("controls");
-    click();            show("controls-light");
-    twice(); click();   show("controls-audio");
-    twice();            show("controls-slider");
-    twice(); click();   show("controls-dark");
-    click();            show("controls-light-again");
+    /* Everything with the button: open, select, press, go home */
+    click(); run(200);                show("home-second");
+    for (int i = 0; i < 9; i++) click();
+    down = true; run(300);            show("home-holding");
+    run(300); down = false; run(500); expect("clock"); show("clock");
+    press(700); run(1500);            show("clock-running");
+    down = true; run(900);            show("clock-holding");
+    run(600); down = false; run(400); expect("home"); show("home-after-clock");
 
-    next_tab("editor");
+    visit("notes");                   show("notes");
     typed = "Hello from the serial port!\rA second line\x1b[D\x1b[D\x1b[D\x1b[Dnew \b";
-    run(900);           show("editor-text");
+    run(900);                         show("notes-typed");
+    tell("text  and the remote\\n");  show("notes-remote");
+    press(700); run(400); expect("home");
 
-    next_tab("demo");
-    static const char *const names[4] = { "water", "pipes", "landscape", "raytracer" };
+    visit("settings");                show("settings");
+    tell("key down"); tell("key right"); tell("volume 30"); show("settings-changed");
+    if (!strstr(state, "\"music\":1,\"volume\":30,")) { printf("wrong state: %s\n", state); exit(1); }
+    tell("dark 0"); run(100);         show("settings-light");
+    visit("system");                  show("system-light");
+    visit("clock");                   show("clock-light");
+    tell("key home"); run(400);       show("home-light");
+    tell("dark 1");
+    visit("system");                  show("system");
+    visit("help");                    show("help");
+
+    static const char *const visuals[4] = { "water", "pipes", "landscape", "raytracer" };
     for (int i = 0; i < 4; i++) {
-        for (int k = 0; k < i; k++) twice();
-        click(); click();
+        visit(visuals[i]); click();
         char text[40];
-        for (int k = 0; k < 3; k++) { run(400); snprintf(text, sizeof text, "%s-%d", names[i], k); show(text); }
-        twice();
-        snprintf(text, sizeof text, "menu-after-%s", names[i]);
-        show(text);
+        for (int k = 0; k < 2; k++) { run(500); snprintf(text, sizeof text, "%s-%d", visuals[i], k); show(text); }
     }
+    press(600); run(400); expect("home"); show("home-after-raytracer");
 
-    next_tab("system");
-    next_tab("game");
-    click();
-    for (int i = 0; i < 6; i++) { char text[40]; press(40); run(350); snprintf(text, sizeof text, "game-%d", i); show(text); }
-    run(3000);          show("game-over");
-    next_tab("dashboard-again");
+    visit("flappy");                  show("flappy");
+    for (int i = 0; i < 9; i++) { char text[40]; press(40); run(340); snprintf(text, sizeof text, "flappy-%d", i); show(text); }
+    run(3000);                        show("flappy-over");
+
+    lv_mem_monitor_t m;
+    lv_mem_monitor(&m);
+    printf("LVGL's memory: at most %u KB of %u used\n", (unsigned)(m.max_used / 1024), (unsigned)(m.total_size / 1024));
     host_finish();
     return 0;
 }

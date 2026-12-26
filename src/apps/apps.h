@@ -1,0 +1,49 @@
+#ifndef APPS_H
+#define APPS_H
+/* What apps.c needs from each app. */
+
+#include "app.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+void home_open(const app_t *selected);
+void home_tick(void);
+
+void clock_app_open(const app_t *app);
+void clock_app_close(void);
+void clock_app_tick(void);
+void clock_app_background(void);  /* the timer goes on; once per loop */
+
+void notes_open(const app_t *app);
+void notes_close(void);
+bool notes_key(app_key_t key);
+void notes_type(char c);
+
+void settings_open(const app_t *app);
+void settings_close(void);
+void settings_tick(void);
+bool settings_key(app_key_t key);
+
+void system_open(const app_t *app);
+void system_close(void);
+void system_tick(void);
+
+void help_open(const app_t *app);
+void help_close(void);
+void help_tick(void);
+
+void flappy_open(const app_t *app);
+void flappy_close(void);
+void flappy_tick(void);
+bool flappy_key(app_key_t key);
+
+void visual_open(const app_t *app);
+void visual_close(void);
+void visual_tick(void);
+bool visual_key(app_key_t key);
+
+#ifdef __cplusplus
+}
+#endif
+#endif /* APPS_H */

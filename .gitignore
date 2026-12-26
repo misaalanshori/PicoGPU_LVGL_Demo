@@ -2,3 +2,4 @@
 .vscode
 test/out
 __pycache__
+include/wifi_config.h

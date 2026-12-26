@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d1c">
+<title>PicoGPU remote</title>
+<style>
+  :root {
+    --room: #0b0d1c; --room-2: #141733; --body: #23263f; --body-edge: #3a3e63; --key: #343859; --key-top: #40456b;
+    --ink: #f3f4ff; --ink-2: #a9aecb; --accent: #ffc21a; --on-accent: #1a1400; --lcd: #0f1a12; --lcd-ink: #b8f5a8;
+    --card: #1b1e38; --shadow: 0 30px 60px -20px #000c, 0 2px 0 #ffffff14 inset, 0 -3px 0 #0006 inset;
+  }
+  .light {
+    --room: #dfe1ee; --room-2: #f4f5fb; --body: #fbfbfe; --body-edge: #c3c7dd; --key: #e6e8f3; --key-top: #f3f4fa;
+    --ink: #14172e; --ink-2: #575d80; --accent: #e8650a; --on-accent: #fff; --lcd: #cfdcc4; --lcd-ink: #1d3317;
+    --card: #fff; --shadow: 0 30px 50px -24px #3a3f6b88, 0 2px 0 #fff inset, 0 -3px 0 #0000000f inset;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100dvh; color: var(--ink); background: radial-gradient(120% 70% at 50% 0, var(--room-2), var(--room) 70%) fixed;
+    font: 500 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; transition: background-color .3s;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { border: 0; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+
+  main { display: grid; gap: 36px; justify-content: center; padding: 20px 16px calc(32px + env(safe-area-inset-bottom)); grid-template-columns: minmax(0, 340px); }
+  @media (min-width: 940px) { main { grid-template-columns: 340px minmax(0, 620px); align-items: start; padding-top: 40px; } .remote { position: sticky; top: 40px; } }
+
+  /* The remote */
+  .remote { background: linear-gradient(100deg, var(--body-edge), var(--body) 8% 92%, var(--body-edge)); border-radius: 44px; padding: 18px 26px 30px; box-shadow: var(--shadow); }
+  .led { width: 34px; height: 8px; border-radius: 0 0 9px 9px; margin: -18px auto 14px; background: #7a1f1f; transition: background .25s, box-shadow .25s; }
+  .led.on { background: #ff5b3a; box-shadow: 0 0 18px 4px #ff5b3aaa; transition: none; }
+  .lcd { background: var(--lcd); color: var(--lcd-ink); border-radius: 12px; padding: 10px 14px 11px; box-shadow: inset 0 2px 8px #0008; min-height: 66px; font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; }
+  .light .lcd { box-shadow: inset 0 2px 6px #0003; }
+  .lcd b { display: block; font-size: 19px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lcd span { font-size: 12.5px; opacity: .8; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .pad { position: relative; width: 256px; aspect-ratio: 1; margin: 24px auto 20px; border-radius: 50%; background: var(--key); box-shadow: 0 6px 14px #0005, 0 1px 0 #ffffff1f inset; overflow: hidden; }
+  .pad button { position: absolute; background: none; display: grid; place-items: center; }
+  .pad .arrow { inset: 0; border-radius: 50%; }
+  .arrow svg { position: absolute; width: 30px; height: 30px; }
+  .up    { clip-path: polygon(0 0, 100% 0, 50% 50%); }    .up svg    { top: 16px; }
+  .down  { clip-path: polygon(0 100%, 100% 100%, 50% 50%); } .down svg  { bottom: 16px; }
+  .left  { clip-path: polygon(0 0, 0 100%, 50% 50%); }    .left svg  { left: 16px; }
+  .right { clip-path: polygon(100% 0, 100% 100%, 50% 50%); } .right svg { right: 16px; }
+  .pad .arrow.held, .pad .arrow:active { background: color-mix(in srgb, var(--accent) 45%, var(--key)); }
+  .pad .ok { inset: 27%; border-radius: 50%; background: var(--key-top); box-shadow: 0 0 0 5px var(--body), 0 4px 10px #0006 ; font-weight: 700; font-size: 17px; letter-spacing: .01em; padding: 6px; line-height: 1.1; text-transform: capitalize; }
+  .pad .ok.held, .pad .ok:active { background: var(--accent); color: var(--on-accent); }
+
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .key { background: linear-gradient(var(--key-top), var(--key)); border-radius: 18px; min-height: 54px; display: grid; place-items: center; box-shadow: 0 3px 6px #0004, 0 1px 0 #ffffff1f inset; font-size: 12px; gap: 0; padding: 6px; }
+  .key:active, .key.held { transform: translateY(1px); background: var(--accent); color: var(--on-accent); }
+  .key[aria-pressed=true] { color: var(--accent); }
+  .key[aria-pressed=true]:active { color: var(--on-accent); }
+  .rocker { grid-row: span 2; display: grid; grid-template-rows: 1fr auto 1fr; border-radius: 26px; overflow: hidden; padding: 0; background: linear-gradient(var(--key-top), var(--key)); box-shadow: 0 3px 6px #0004, 0 1px 0 #ffffff1f inset; }
+  .rocker button { background: none; min-height: 48px; display: grid; place-items: center; }
+  .rocker button:active, .rocker button.held { background: var(--accent); color: var(--on-accent); }
+  .rocker span { text-align: center; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+  /* Everything else */
+  h2 { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 0 0 10px 4px; }
+  section + section { margin-top: 28px; }
+  .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+  .app { background: var(--card); border-radius: 18px; padding: 14px 6px 11px; display: grid; justify-items: center; gap: 8px; font-size: 13.5px; box-shadow: 0 1px 2px #0003; }
+  .app i { width: 50px; height: 50px; border-radius: 14px; background: var(--c); color: #fff; display: grid; place-items: center; font: 700 17px/1 system-ui, sans-serif; }
+  .app i svg { width: 28px; height: 28px; }
+  .lab { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+  .lab .app { grid-template-columns: 40px 1fr; justify-items: start; align-items: center; text-align: left; padding: 10px 12px; gap: 12px; }
+  .lab .app i { width: 40px; height: 40px; border-radius: 11px; }
+  .lab small { display: block; color: var(--ink-2); font-size: 12px; font-weight: 400; }
+  .app:active { transform: scale(.97); }
+  .app[aria-current=true] { box-shadow: 0 0 0 3px var(--accent); }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; background: var(--card); border: 1px solid transparent; border-radius: 14px; padding: 13px 15px; font-size: 16px; }
+  input::placeholder { color: var(--ink-2); }
+  form button { border-radius: 14px; padding: 0 18px; background: var(--card); min-width: 52px; display: grid; place-items: center; }
+  form .send { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .note { color: var(--ink-2); font-size: 13px; font-weight: 400; margin: 10px 4px 0; }
+  .note kbd { font: 600 12px ui-monospace, Consolas, monospace; background: var(--card); border-radius: 6px; padding: 2px 6px; }
+  @media (hover: none) { .desk { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<svg style="display:none">
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-system" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+  <symbol id="i-flappy" viewBox="0 0 24 24"><path d="M5 13a7 6 0 1 0 12-4l3 1-3 3M5 13l5-2 2 4"/><circle cx="14" cy="9.5" r=".6"/></symbol>
+  <symbol id="i-water" viewBox="0 0 24 24"><path d="M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11zM9 14.5a3 3 0 0 0 3 3"/></symbol>
+  <symbol id="i-pipes" viewBox="0 0 24 24"><path d="M3 8h7a6 6 0 0 1 6 6v7M3 14h5a2 2 0 0 1 2 2v5M3 6v10M8 21h10"/></symbol>
+  <symbol id="i-landscape" viewBox="0 0 24 24"><path d="M2 19l6-9 4 6 3-4 7 7z"/><circle cx="17" cy="6" r="2"/></symbol>
+  <symbol id="i-raytracer" viewBox="0 0 24 24"><circle cx="12" cy="11" r="8"/><path d="M8 9a4.5 4.5 0 0 1 4-3M6 21h12"/></symbol>
+  <symbol id="i-lab" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.5 2h12a1.5 1.5 0 0 0 1.5-2L14 9V3M7.5 15h9"/></symbol>
+  <symbol id="i-slideshow" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M10 8l5 2.5-5 2.5zM8 21h8"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.4-1 .9-1 1.700M12 17v.01"/></symbol>
+  <symbol id="i-v" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 10l4 4m0-4l-4 4"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6L7 7m10 10l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+  <symbol id="i-erase" viewBox="0 0 24 24"><path d="M9 6h11v12H9l-6-6zM12 10l4 4m0-4l-4 4"/></symbol>
+</svg>
+
+<main>
+  <div class="remote" role="group" aria-label="Remote control">
+    <div class="led" id="led"></div>
+    <div class="lcd" aria-live="polite"><b id="name">Connecting</b><span id="info">to the board...</span></div>
+
+    <div class="pad">
+      <button class="arrow up" data-key="up" aria-label="Up"><svg style="rotate:180deg"><use href="#i-v"/></svg></button>
+      <button class="arrow down" data-key="down" aria-label="Down"><svg><use href="#i-v"/></svg></button>
+      <button class="arrow left" data-key="left" aria-label="Left"><svg style="rotate:90deg"><use href="#i-v"/></svg></button>
+      <button class="arrow right" data-key="right" aria-label="Right"><svg style="rotate:-90deg"><use href="#i-v"/></svg></button>
+      <button class="ok" data-key="ok" id="ok">OK</button>
+    </div>
+
+    <div class="keys">
+      <button class="key" data-key="back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <button class="key" data-key="home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
+      <button class="key" id="auto" aria-label="Slideshow" aria-pressed="false"><svg><use href="#i-play"/></svg></button>
+      <div class="rocker">
+        <button data-volume="5" aria-label="Louder"><svg><use href="#i-plus"/></svg></button>
+        <span id="volume">Volume</span>
+        <button data-volume="-5" aria-label="Quieter"><svg><use href="#i-minus"/></svg></button>
+      </div>
+      <button class="key" id="mute" aria-label="Mute" aria-pressed="false"><svg><use href="#i-mute"/></svg></button>
+      <div class="rocker">
+        <button data-step="1" aria-label="Next app"><svg style="rotate:180deg"><use href="#i-v"/></svg></button>
+        <span>App</span>
+        <button data-step="-1" aria-label="Previous app"><svg><use href="#i-v"/></svg></button>
+      </div>
+      <button class="key" id="music" aria-label="Music"><svg><use href="#i-music"/></svg><span id="tune">Music</span></button>
+      <button class="key" id="dark"><svg><use href="#i-light"/></svg><span>Theme</span></button>
+      <button class="key" id="dither" aria-pressed="false"><svg><use href="#i-raytracer"/></svg><span>Dither</span></button>
+      <button class="key" data-app="notes"><svg><use href="#i-notes"/></svg><span>Notes</span></button>
+    </div>
+  </div>
+
+  <div>
+    <section><h2>Apps</h2><div class="apps" id="apps"></div></section>
+    <section>
+      <h2>Type on the screen</h2>
+      <form id="form" autocomplete="off">
+        <input id="text" aria-label="Text" placeholder="Text for the notes" maxlength="200" enterkeyhint="send">
+        <button type="button" id="erase" aria-label="Delete the last letter"><svg><use href="#i-erase"/></svg></button>
+        <button class="send">Send</button>
+      </form>
+      <p class="note desk">Your keyboard is a remote as well: arrows, <kbd>Enter</kbd>, <kbd>Esc</kbd> for back, <kbd>Home</kbd>, <kbd>+</kbd> and <kbd>-</kbd>. While the notes are open you can simply type.</p>
+    </section>
+    <section><h2>GPU Lab</h2><div class="apps lab" id="lab"></div></section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const tunes = ['Tetris', 'Rain', 'Noise', 'Off'];
+let socket, state = {}, apps = [], wait = 500, loud = 60;
+
+/* ---- Talking to the board ---- */
+function send(line) {
+  if (!socket || socket.readyState !== 1) return;
+  socket.send(line);
+  const led = $('led');
+  led.classList.add('on');
+  clearTimeout(led.timer);
+  led.timer = setTimeout(() => led.classList.remove('on'), 90);
+}
+function connect() {
+  socket = new WebSocket(`ws://${location.host}/ws`);
+  let alive;
+  const watch = () => { clearTimeout(alive); alive = setTimeout(() => socket.close(), 9000); };
+  socket.onopen = () => { wait = 500; watch(); };
+  socket.onmessage = e => { watch(); show(JSON.parse(e.data)); };
+  socket.onclose = () => {
+    clearTimeout(alive);
+    $('name').textContent = 'No connection';
+    $('info').textContent = 'trying again...';
+    state = {};
+    setTimeout(connect, wait = Math.min(wait * 1.6, 5000));
+  };
+}
+/* The board answers a question with its state; without one for a while it is gone */
+setInterval(() => { if (socket && socket.readyState === 1) socket.send('state'); }, 3000);
+
+function show(s) {
+  state = s;
+  if (s.volume) loud = s.volume;
+  const action = s.action || 'OK';
+  $('name').textContent = s.name;
+  $('info').textContent = s.auto ? 'Slideshow' : s.action ? `OK: ${s.action}` : s.types ? 'You can type' : s.app ? 'Choose with the arrows' : 'Choose an app';
+  $('ok').textContent = action;
+  $('ok').style.fontSize = action.length > 6 ? '14px' : '';
+  $('volume').textContent = s.volume ? `${s.volume} %` : 'Mute';
+  $('tune').textContent = tunes[s.music];
+  $('mute').setAttribute('aria-pressed', s.volume === 0);
+  $('auto').setAttribute('aria-pressed', !!s.auto);
+  $('dither').setAttribute('aria-pressed', !!s.dither);
+  document.body.classList.toggle('light', !s.dark);
+  document.documentElement.style.colorScheme = s.dark ? 'dark' : 'light';
+  for (const b of document.querySelectorAll('.app')) b.setAttribute('aria-current', b.dataset.app === s.app);
+  if (!s.clock) {
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    socket.send('time ' + d.toISOString().slice(0, 19).replace('T', ' '));
+  }
+}
+
+/* ---- Buttons ---- */
+function step(by) {
+  const at = apps.findIndex(a => a.id === state.app);
+  const next = at < 0 ? (by > 0 ? 0 : apps.length - 1) : (at + by + apps.length) % apps.length;
+  if (apps.length) send('app ' + apps[next].id);
+}
+/* At once, and again and again while it is held */
+function hold(button, act, repeat) {
+  let timer;
+  const stop = () => { clearTimeout(timer); button.classList.remove('held'); };
+  button.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    button.classList.add('held');
+    if (navigator.vibrate) navigator.vibrate(12);
+    act();
+    if (repeat) { const again = () => { act(); timer = setTimeout(again, 130); }; timer = setTimeout(again, 420); }
+  });
+  for (const t of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(t, stop);
+  button.addEventListener('contextmenu', e => e.preventDefault());
+  /* from the keyboard or a screen reader */
+  button.addEventListener('click', e => { if (e.detail === 0) act(); });
+}
+for (const b of document.querySelectorAll('[data-key]')) hold(b, () => send('key ' + b.dataset.key), b.classList.contains('arrow'));
+for (const b of document.querySelectorAll('[data-volume]')) hold(b, () => {
+  state.volume = Math.max(0, Math.min(100, (state.volume || 0) + +b.dataset.volume));
+  send('volume ' + state.volume);
+}, true);
+for (const b of document.querySelectorAll('[data-step]')) hold(b, () => step(+b.dataset.step));
+hold($('mute'), () => send('volume ' + (state.volume ? 0 : loud)));
+hold($('music'), () => send('music ' + (state.music + 1) % tunes.length));
+hold($('dark'), () => send('dark ' + (state.dark ? 0 : 1)));
+hold($('dither'), () => send('dither ' + (state.dither ? 0 : 1)));
+hold($('auto'), () => {
+  const inLab = apps.some(a => a.lab && a.id === state.app);
+  send(inLab ? 'auto ' + (state.auto ? 0 : 1) : 'app slideshow');
+});
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-app]');
+  if (b) send('app ' + b.dataset.app);
+});
+
+/* ---- Text ---- */
+const quote = t => t.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[^\x20-\x7e]/g, '?');
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  if ($('text').value) send('text ' + quote($('text').value + '\n'));
+  $('text').value = '';
+});
+hold($('erase'), () => send('text \\b'), true);
+
+const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', ' ': 'ok', Escape: 'back', Home: 'home' };
+document.addEventListener('keydown', e => {
+  if (e.target === $('text')) return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (document.activeElement && document.activeElement.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
+  let line;
+  if (state.types && e.key.length === 1) line = 'text ' + quote(e.key);
+  else if (state.types && e.key === 'Enter') line = 'text \\n';
+  else if (state.types && e.key === 'Backspace') line = 'text \\b';
+  else if (keys[e.key]) line = 'key ' + keys[e.key];
+  else if (e.key === '+' || e.key === '-') line = 'volume ' + ((state.volume || 0) + (e.key === '+' ? 5 : -5));
+  if (!line) return;
+  e.preventDefault();
+  if (e.repeat && /ok|back|home/.test(line)) return;
+  send(line);
+});
+
+/* ---- Start ---- */
+async function start() {
+  try { apps = await (await fetch('/api/apps')).json(); } catch { return setTimeout(start, 1500); }
+  let number = 0;
+  for (const a of apps) {
+    const b = document.createElement('button');
+    b.className = 'app';
+    b.dataset.app = a.id;
+    b.style.setProperty('--c', a.color);
+    b.innerHTML = a.lab ? `<i>${++number}</i><span>${a.name}<small>${a.about}</small></span>` : `<i><svg><use href="#i-${a.id}"/></svg></i>${a.name}`;
+    b.title = a.about;
+    $(a.lab ? 'lab' : 'apps').append(b);
+  }
+  connect();
+}
+start();
+</script>
+</body>
+</html>

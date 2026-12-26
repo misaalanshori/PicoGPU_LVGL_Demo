@@ -1,6 +1,6 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
-/* What the demo needs from the board. The original called the Pico SDK for this. */
+/* What the program needs from the board: platform_esp32.cpp, or test/platform_pc.c */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,19 +15,49 @@ uint32_t time_us_32(void);
 int getchar_timeout_us(uint32_t timeout_us); /* from the USB serial port */
 void sleep_ms(uint32_t ms);
 
+uint32_t time_ms(void);                      /* also for interrupts and other tasks */
+
 void platform_led(bool on);
 bool platform_button_down(void);             /* the BOOT button, not debounced. The platform
-                                              * calls lv_port_indev_sample() every millisecond. */
+                                              * calls button_sample() every millisecond. */
 
 /* Call work(0) and work(1), at the same time if there are two cores, and wait */
 void platform_both(void (*work)(int part));
 
-/* Pictures shown by the display, 60 per second */
+/* Small numbers that survive switching off */
+int platform_load(const char *key, int otherwise);
+void platform_save(const char *key, int value);
+
+uint32_t platform_free_heap(void);
+
+/*---------------------------------------------------------------------------
+ * The GPU
+ *--------------------------------------------------------------------------*/
+#define SCREEN_W 640
+#define SCREEN_H 480
+
+/* The LVGL display. false: there is no PicoGPU, or its firmware is too old */
+bool platform_display(void);
+
+/* Pictures shown by the display, 60 per second, and when the last one was finished */
 uint32_t platform_video_frames(void);
+uint32_t platform_video_time_us(void);
 
-/* How often the HDMI signal had to be started again because the GPU was reset */
-uint32_t platform_video_restarts(void);
+typedef struct {
+    uint32_t refreshes;      /* of LVGL */
+    uint32_t tasks, slow_tasks;
+    uint32_t lost_transfers; /* damaged on the wires; everything was drawn again */
+    uint32_t restarts;       /* the GPU was reset */
+    float spi_mhz;
+} platform_gpu_stats_t;
+void platform_gpu_stats(platform_gpu_stats_t *stats);
 
+/* Spread the rounding of colors, see lv_picogpu_set_dither() */
+void platform_set_dither(bool on);
+
+/*---------------------------------------------------------------------------
+ * Sound
+ *--------------------------------------------------------------------------*/
 /* Memory on the GPU for samples that wait to be played: 85 ms. They also wait for
  * the drawing that was sent before them, which can take 40 ms. */
 #define SOUND_BUFFER 8192

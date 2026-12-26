@@ -1,3 +1,6 @@
+#ifndef MELODY_H
+#define MELODY_H
+/* Korobeiniki. Durations are in 1/60 s. */
 #include <stdint.h>
 #include <string.h>
 
@@ -96,4 +99,6 @@ static const note_t korobeiniki[] = {
 };
 
 #define KOROBEINIKI_LENGTH (sizeof(korobeiniki) / sizeof(korobeiniki[0]))
-static const note_t *current_melody = korobeiniki;
+
+
+#endif /* MELODY_H */

@@ -44,21 +44,22 @@
 #define LV_USE_IMAGE            1
 #define LV_USE_BAR              1
 #define LV_USE_SLIDER           1
-#define LV_USE_SWITCH           1
-#define LV_USE_TABVIEW          1
-#define LV_USE_ROLLER           1
 #define LV_USE_TEXTAREA         1
-#define LV_USE_KEYBOARD         1
 
-/* Themes */
-#define LV_USE_THEME_DEFAULT    1
-#define LV_THEME_DEFAULT_DARK   1
-#define LV_THEME_DEFAULT_GROW   1
+#define LV_USE_ARC              1
+#define LV_USE_QRCODE           1
+
+/* src/ui.c gives everything its look */
+#define LV_USE_THEME_DEFAULT    0
+#define LV_USE_THEME_SIMPLE     0
+#define LV_USE_THEME_MONO       0
 
 /* Fonts */
+#define LV_FONT_MONTSERRAT_12    1
 #define LV_FONT_MONTSERRAT_14    1
 #define LV_FONT_MONTSERRAT_18    1
 #define LV_FONT_MONTSERRAT_24    1
+#define LV_FONT_MONTSERRAT_48    1
 #define LV_FONT_DEFAULT          &lv_font_montserrat_14
 
 #endif /*LV_CONF_H*/

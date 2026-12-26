@@ -1,4 +1,4 @@
-#include "shared_state.h"
+#include "visuals.h"
 #include "platform.h"
 #include <math.h>
 

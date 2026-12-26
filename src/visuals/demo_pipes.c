@@ -1,4 +1,4 @@
-#include "shared_state.h"
+#include "visuals.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -84,7 +84,6 @@ void init_pipes_game(void) {
     memset(pipes_occupied, 0, sizeof(pipes_occupied));
     memset(water_pixel_buf, 0, sizeof(water_pixel_buf));
     ps_pipe_active = false;
-    printf("[pipes] Game grid initialized\r\n");
 }
 
 void update_pipes_simulation(void) {

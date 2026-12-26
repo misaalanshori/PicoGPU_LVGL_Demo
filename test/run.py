@@ -22,9 +22,11 @@ ap.add_argument("--shots", action="store_true", help="also save all pictures")
 a = ap.parse_args()
 
 harness.OUT = HERE / "out"
-sources = [f for f in sorted((ROOT / "src").glob("*.c")) if f.name != "lv_port_disp.c"] + [HERE / "platform_pc.c"]
-exe = harness.build("demo", a.lvgl, a.picogpu, ROOT / "include", sources, flags=[f"-I{ROOT / 'src'}"])
-# The four graphic demos are stretched to five times their size. LVGL's result
-# depends a little on the size of its buffer there.
-ok = harness.compare(exe, {k: (2000, 60) for k in ("water", "landscape", "raytracer", "pipes")}, shots=a.shots)
+src = ROOT / "src"
+sources = [*src.glob("*.c"), *src.glob("apps/*.c"), *src.glob("visuals/*.c"), *src.glob("scenes/*.cpp"), HERE / "platform_pc.c"]
+exe = harness.build("demo", a.lvgl, a.picogpu, ROOT / "include", sorted(sources),
+                    flags=[f"-I{src}", "-DHOST_HEIGHT=480"], cpp=["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"])
+# The moving pictures are stretched to five times their size. LVGL's result depends a
+# little on the size of its buffer there.
+ok = harness.compare(exe, {k: (2500, 80) for k in ("water", "landscape", "raytracer", "pipes")}, shots=a.shots, H=480)
 sys.exit(not ok)

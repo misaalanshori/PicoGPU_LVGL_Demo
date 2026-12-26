@@ -1,4 +1,4 @@
-#include "shared_state.h"
+#include "visuals.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -7,16 +7,6 @@ int16_t water_buf1[WATER_W * WATER_H] = {0};
 int16_t water_buf2[WATER_W * WATER_H] = {0};
 int16_t *water_prev = water_buf1;
 int16_t *water_next = water_buf2;
-uint8_t water_pixel_buf[WATER_W * WATER_H * 2] = {0};
-
-const lv_image_dsc_t water_img_dsc = {
-    .header.cf = LV_COLOR_FORMAT_RGB565,
-    .header.magic = LV_IMAGE_HEADER_MAGIC,
-    .header.w = WATER_W,
-    .header.h = WATER_H,
-    .data_size = WATER_W * WATER_H * 2,
-    .data = water_pixel_buf,
-};
 
 static inline uint16_t get_pool_color_rgb565(int x, int y) {
     int px = x % 16;
@@ -48,9 +38,6 @@ void trigger_water_splash(void) {
             }
         }
     }
-    current_sfx = SFX_POINT; // Quick splash beep
-    sfx_frame = 0;
-    printf("[water] Splash triggered at (%d, %d)\r\n", cx, cy);
 }
 
 void update_water_simulation(void) {

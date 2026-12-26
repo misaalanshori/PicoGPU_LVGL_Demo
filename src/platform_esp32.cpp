@@ -1,8 +1,9 @@
 // The ESP32-S3 side of platform.h, and the Arduino entry points.
 #include "platform.h"
-#include "lv_port_indev.h"
+#include "app.h"
 
 #include <Arduino.h>
+#include <Preferences.h>
 #include <stdio.h>
 
 #include "lv_picogpu_esp32.h"
@@ -10,11 +11,13 @@
 #define BUTTON_PIN 0   // BOOT: an ordinary button once the board is running
 #define RGB_LED_PIN 48 // WS2812
 
-// LVGL and the demo's callbacks use more than Arduino's 8 KB
+// LVGL and the apps use more than Arduino's 8 KB
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 uint32_t time_us_32(void) { return micros(); }
+uint32_t time_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 void sleep_ms(uint32_t ms) { delay(ms); }
+uint32_t platform_free_heap(void) { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL); }
 
 #ifdef BOARD_TEST
 // test/board.py presses and releases the button with the characters 1 and 2. Like the
@@ -52,8 +55,6 @@ void platform_led(bool on) {
 }
 
 bool platform_button_down(void) { return digitalRead(BUTTON_PIN) == LOW || s_remote_down; }
-uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
-uint32_t platform_video_restarts(void) { return lv_picogpu_get_stats()->restarts; }
 
 // ---------------------------------------------------------------------------
 // The other core
@@ -78,6 +79,67 @@ void platform_both(void (*work)(int part)) {
 }
 
 // ---------------------------------------------------------------------------
+// Settings. Writing to the flash stops everything that runs from it for a moment, so
+// this waits until nothing has changed for a second.
+// ---------------------------------------------------------------------------
+static Preferences s_flash;
+static struct { const char *key; int value; bool waiting; } s_changed[8];
+static uint32_t s_changed_at;
+
+int platform_load(const char *key, int otherwise) { return s_flash.getInt(key, otherwise); }
+
+void platform_save(const char *key, int value) {
+    for (auto &c : s_changed) {
+        if (c.key && strcmp(c.key, key) != 0) continue;
+        c = { key, value, true };
+        s_changed_at = millis();
+        return;
+    }
+}
+
+static void save_settings(void) {
+    if (millis() - s_changed_at < 1000) return;
+    for (auto &c : s_changed) {
+        if (c.waiting && s_flash.getInt(c.key, c.value + 1) != c.value) s_flash.putInt(c.key, c.value);
+        c.waiting = false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The GPU
+// ---------------------------------------------------------------------------
+static const lv_picogpu_port_t *s_port;
+
+bool platform_display(void) {
+    const lv_picogpu_esp32_config_t wiring = LV_PICOGPU_ESP32_CONFIG_DEFAULT();
+    const lv_picogpu_config_t config = {
+        .profile = GPU_PROFILE_640x480_SINGLE,
+        .hor_res = SCREEN_W,
+        .ver_res = SCREEN_H,
+        .surface_size = 0,
+        .reserve = SOUND_BUFFER,
+        .dither = false,
+        .allow_tearing = false,
+    };
+    s_port = lv_picogpu_esp32_init(&wiring);
+    if (!s_port || !lv_picogpu_create(s_port, &config)) {
+        printf("[main] ERROR: no PicoGPU found!\r\n");
+        return false;
+    }
+    printf("[main] PicoGPU ready, SPI at %.1f MHz\r\n", lv_picogpu_esp32_clock() / 1e6);
+    return true;
+}
+
+uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
+uint32_t platform_video_time_us(void) { return (uint32_t)lv_picogpu_esp32_frame_time(); }
+void platform_set_dither(bool on) { lv_picogpu_set_dither(on); }
+
+void platform_gpu_stats(platform_gpu_stats_t *stats) {
+    const lv_picogpu_stats_t *s = lv_picogpu_get_stats();
+    *stats = { s->refreshes, s->tasks, s->slow_tasks, s->lost_transfers, s->restarts, lv_picogpu_esp32_clock() / 1e6f };
+}
+
+// ---------------------------------------------------------------------------
 // Sound
 // ---------------------------------------------------------------------------
 // How many samples the GPU still has follows from the time, so asking it is only the
@@ -92,21 +154,23 @@ static int64_t s_since;               // microseconds
 static uint32_t s_underruns;
 static uint32_t s_least = UINT32_MAX; // that were left when the GPU was asked
 
+// All of this with the lock held
 static void ask_gpu(void) {
     uint16_t queued = 0, capacity = 0;
-    lv_picogpu_lock();
-    if (gpu_audio_get_state(&queued, &capacity, &s_underruns) && capacity == 0) {
-        gpu_audio_config_in_vram(RATE, 1, lv_picogpu_reserved(), SOUND_BUFFER); // the GPU has been reset, or this is the start
-        gpu_audio_get_state(&queued, &capacity, &s_underruns);
-    }
+    gpu_audio_get_state(&queued, &capacity, &s_underruns);
     s_since = esp_timer_get_time(); // later than the answer
-    lv_picogpu_unlock();
-    if (queued < s_least) s_least = queued;
+    if (capacity && queued < s_least) s_least = queued;
     s_queued = queued + CLOCK_ERROR;
     s_capacity = capacity;
 }
 
+static void start_sound(void) {
+    gpu_audio_config_in_vram(RATE, 1, lv_picogpu_reserved(), SOUND_BUFFER);
+    ask_gpu();
+}
+
 int platform_audio_wanted(void) {
+    lv_picogpu_lock();
     const int64_t now = esp_timer_get_time();
     uint32_t played = (uint32_t)((now - s_since) * RATE / 1000000);
     if (played >= s_queued) { // empty, and the next samples take a moment to arrive
@@ -115,20 +179,29 @@ int platform_audio_wanted(void) {
         played = 0;
     }
     const uint32_t left = s_queued - played;
-    return s_capacity > left ? (int)(s_capacity - left) : 0;
+    const int wanted = s_capacity > left ? (int)(s_capacity - left) : 0;
+    lv_picogpu_unlock();
+    return wanted;
 }
 
 void platform_audio_write(const int16_t *samples, int count) {
     lv_picogpu_lock();
-    gpu_audio_write(samples, (uint32_t)count);
-    gpu_batch_flush();
+    if (s_capacity) { // it may have been switched off meanwhile
+        gpu_audio_write(samples, (uint32_t)count);
+        gpu_batch_flush();
+        s_queued += (uint32_t)count;
+    }
     lv_picogpu_unlock();
-    s_queued += (uint32_t)count;
 }
 
 static void audio_task(void *) {
     for (uint32_t i = 0;; i++) {
-        if (i % 200 == 0) ask_gpu();
+        if (i % 200 == 0) {
+            lv_picogpu_lock();
+            ask_gpu();
+            if (!s_capacity && gpu_get_profile() != 0xFF) start_sound(); // the start, or the GPU was reset
+            lv_picogpu_unlock();
+        }
         s_fill();
         vTaskDelay(pdMS_TO_TICKS(5));
     }
@@ -139,6 +212,9 @@ void platform_audio_start(void (*fill)(void)) {
     xTaskCreatePinnedToCore(audio_task, "audio", 4096, nullptr, 5, nullptr, 0);
 }
 
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
 static int write_serial(void *, const char *text, int len) {
     Serial.write((const uint8_t *)text, (size_t)len);
     return len;
@@ -148,6 +224,7 @@ void setup() {
     Serial.begin(115200);
     Serial.setTxTimeoutMs(0); // drop text that nobody reads instead of waiting
     pinMode(BUTTON_PIN, INPUT_PULLUP);
+    s_flash.begin("demo");
 
     // printf() goes to the same port
     FILE *out = funopen(nullptr, nullptr, write_serial, nullptr, nullptr);
@@ -165,7 +242,7 @@ void setup() {
 
     esp_timer_handle_t button;
     esp_timer_create_args_t every_ms = {};
-    every_ms.callback = [](void *) { lv_port_indev_sample(); };
+    every_ms.callback = [](void *) { button_sample(); };
     every_ms.name = "button";
     esp_timer_create(&every_ms, &button);
     esp_timer_start_periodic(button, 1000);
@@ -184,7 +261,7 @@ static void report(uint32_t loop_us) {
     printf("[test] %u ms: video %u, refreshes %u, loops %u, longest %u us, tasks %u slow %u, uploads %u bytes, silences %u, least sound %u, lost %u, restarts %u, heap %u\r\n",
            (unsigned)ms, (unsigned)(frames - video), (unsigned)(now.refreshes - old.refreshes), (unsigned)loops, (unsigned)longest,
            (unsigned)(now.tasks - old.tasks), (unsigned)(now.slow_tasks - old.slow_tasks), (unsigned)(now.upload_bytes - old.upload_bytes),
-           (unsigned)s_underruns, (unsigned)s_least, (unsigned)now.lost_transfers, (unsigned)now.restarts, (unsigned)ESP.getFreeHeap());
+           (unsigned)s_underruns, (unsigned)s_least, (unsigned)now.lost_transfers, (unsigned)now.restarts, (unsigned)platform_free_heap());
     old = now;
     video = frames;
     from = millis();
@@ -195,8 +272,12 @@ static void report(uint32_t loop_us) {
 void loop() {
     const uint32_t start = micros();
     demo_loop();
+    save_settings();
     report(micros() - start);
 }
 #else
-void loop() { demo_loop(); }
+void loop() {
+    demo_loop();
+    save_settings();
+}
 #endif
