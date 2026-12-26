@@ -28,6 +28,10 @@ uint32_t platform_video_frames(void);
 /* How often the HDMI signal had to be started again because the GPU was reset */
 uint32_t platform_video_restarts(void);
 
+/* Memory on the GPU for samples that wait to be played: 85 ms. They also wait for
+ * the drawing that was sent before them, which can take 40 ms. */
+#define SOUND_BUFFER 8192
+
 /* Sound over HDMI, 48 kHz mono. `fill` is called every few milliseconds; it asks
  * how many samples there is room for and writes them. */
 void platform_audio_start(void (*fill)(void));

@@ -90,16 +90,18 @@ static void (*s_fill)(void);
 static uint32_t s_capacity, s_queued; // samples in the GPU's buffer: at most, at s_since
 static int64_t s_since;               // microseconds
 static uint32_t s_underruns;
+static uint32_t s_least = UINT32_MAX; // that were left when the GPU was asked
 
 static void ask_gpu(void) {
     uint16_t queued = 0, capacity = 0;
     lv_picogpu_lock();
     if (gpu_audio_get_state(&queued, &capacity, &s_underruns) && capacity == 0) {
-        gpu_audio_config(RATE, 1); // the GPU has been reset, or this is the start
+        gpu_audio_config_in_vram(RATE, 1, lv_picogpu_reserved(), SOUND_BUFFER); // the GPU has been reset, or this is the start
         gpu_audio_get_state(&queued, &capacity, &s_underruns);
     }
     s_since = esp_timer_get_time(); // later than the answer
     lv_picogpu_unlock();
+    if (queued < s_least) s_least = queued;
     s_queued = queued + CLOCK_ERROR;
     s_capacity = capacity;
 }
@@ -179,14 +181,15 @@ static void report(uint32_t loop_us) {
     if (millis() - from < 1000) return;
     const lv_picogpu_stats_t now = *lv_picogpu_get_stats();
     const uint32_t frames = lv_picogpu_esp32_frame_count(), ms = millis() - from;
-    printf("[test] %u ms: video %u, refreshes %u, loops %u, longest %u us, tasks %u slow %u, uploads %u bytes, silences %u, lost %u, restarts %u, heap %u\r\n",
+    printf("[test] %u ms: video %u, refreshes %u, loops %u, longest %u us, tasks %u slow %u, uploads %u bytes, silences %u, least sound %u, lost %u, restarts %u, heap %u\r\n",
            (unsigned)ms, (unsigned)(frames - video), (unsigned)(now.refreshes - old.refreshes), (unsigned)loops, (unsigned)longest,
            (unsigned)(now.tasks - old.tasks), (unsigned)(now.slow_tasks - old.slow_tasks), (unsigned)(now.upload_bytes - old.upload_bytes),
-           (unsigned)s_underruns, (unsigned)now.lost_transfers, (unsigned)now.restarts, (unsigned)ESP.getFreeHeap());
+           (unsigned)s_underruns, (unsigned)s_least, (unsigned)now.lost_transfers, (unsigned)now.restarts, (unsigned)ESP.getFreeHeap());
     old = now;
     video = frames;
     from = millis();
     longest = loops = 0;
+    s_least = UINT32_MAX;
 }
 
 void loop() {

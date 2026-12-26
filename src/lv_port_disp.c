@@ -1,4 +1,5 @@
 #include "lv_port_disp.h"
+#include "platform.h"
 #include "lv_picogpu_esp32.h"
 
 #include <stdio.h>
@@ -11,6 +12,7 @@ void lv_port_disp_init(void) {
         .profile = GPU_PROFILE_640x480_SINGLE,
         .hor_res = 640,
         .ver_res = 360,
+        .reserve = SOUND_BUFFER,
     };
     const lv_picogpu_port_t *port = lv_picogpu_esp32_init(&wiring);
     if (!port || !lv_picogpu_create(port, &config)) {

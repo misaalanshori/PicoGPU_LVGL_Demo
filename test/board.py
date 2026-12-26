@@ -113,7 +113,7 @@ for name, steps in tabs:
         steps()
 next_tab("dashboard")
 
-reports = [m for m in (re.search(r"silences (\d+), lost (\d+), restarts (\d+)", t) for t in lines) if m]
+reports = [m for m in (re.search(r"silences (\d+), .*lost (\d+), restarts (\d+)", t) for t in lines) if m]
 bad = [t for t in lines if "ESP-ROM" in t or "Guru" in t or "ERROR" in t]
 if not reports:
     bad.append("no reports: is the board_test program on the board?")
