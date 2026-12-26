@@ -1,6 +1,6 @@
 #include "shared_state.h"
 #include "tab_editor.h"
-#include "pico/stdlib.h"
+#include "platform.h"
 
 void editor_process_char(char c) {
     if (!text_editor) return;

@@ -137,7 +137,6 @@ extern int high_score;
 extern int16_t sine_table[SINE_TABLE_SIZE];
 extern uint32_t audio_phase;
 extern uint32_t phase_increment;
-extern int audio_frame_counter;
 extern int melody_index;
 extern int note_frames_remaining;
 extern volatile sfx_type_t current_sfx;

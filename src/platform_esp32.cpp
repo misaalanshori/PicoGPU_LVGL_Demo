@@ -1,0 +1,118 @@
+// The ESP32-S3 side of platform.h, and the Arduino entry points.
+#include "platform.h"
+#include "lv_port_indev.h"
+
+#include <Arduino.h>
+#include <stdio.h>
+
+#include "lv_picogpu_esp32.h"
+
+#define BUTTON_PIN 0   // BOOT: an ordinary button once the board is running
+#define RGB_LED_PIN 48 // WS2812
+
+// LVGL and the demo's callbacks use more than Arduino's 8 KB
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
+uint32_t time_us_32(void) { return micros(); }
+void sleep_ms(uint32_t ms) { delay(ms); }
+
+int getchar_timeout_us(uint32_t timeout_us) {
+    (void)timeout_us;
+    return Serial.available() ? Serial.read() : PICO_ERROR_TIMEOUT;
+}
+
+void platform_led(bool on) {
+    const uint8_t level = on ? 12 : 0;
+    neopixelWrite(RGB_LED_PIN, level, level, level);
+}
+
+bool platform_button_down(void) { return digitalRead(BUTTON_PIN) == LOW; }
+uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
+uint32_t platform_video_restarts(void) { return lv_picogpu_get_stats()->restarts; }
+
+// ---------------------------------------------------------------------------
+// Sound
+// ---------------------------------------------------------------------------
+// How many samples the GPU still has follows from the time, so asking it is only the
+// occasional check: its answer waits for all drawing that has been sent before. The
+// estimate must never be too low, because samples that do not fit are lost.
+#define RATE 48000
+#define CLOCK_ERROR 16 // samples per second that the two crystals may differ, and more
+
+static void (*s_fill)(void);
+static uint32_t s_capacity, s_queued; // samples in the GPU's buffer: at most, at s_since
+static int64_t s_since;               // microseconds
+static uint32_t s_underruns;
+
+static void ask_gpu(void) {
+    uint16_t queued = 0, capacity = 0;
+    lv_picogpu_lock();
+    if (gpu_audio_get_state(&queued, &capacity, &s_underruns) && capacity == 0) {
+        gpu_audio_config(RATE, 1); // the GPU has been reset, or this is the start
+        gpu_audio_get_state(&queued, &capacity, &s_underruns);
+    }
+    s_since = esp_timer_get_time(); // later than the answer
+    lv_picogpu_unlock();
+    s_queued = queued + CLOCK_ERROR;
+    s_capacity = capacity;
+}
+
+int platform_audio_wanted(void) {
+    const int64_t now = esp_timer_get_time();
+    uint32_t played = (uint32_t)((now - s_since) * RATE / 1000000);
+    if (played >= s_queued) { // empty, and the next samples take a moment to arrive
+        s_since = now;
+        s_queued = 2 * CLOCK_ERROR + RATE / 500;
+        played = 0;
+    }
+    const uint32_t left = s_queued - played;
+    return s_capacity > left ? (int)(s_capacity - left) : 0;
+}
+
+void platform_audio_write(const int16_t *samples, int count) {
+    lv_picogpu_lock();
+    gpu_audio_write(samples, (uint32_t)count);
+    gpu_batch_flush();
+    lv_picogpu_unlock();
+    s_queued += (uint32_t)count;
+}
+
+static void audio_task(void *) {
+    for (uint32_t i = 0;; i++) {
+        if (i % 200 == 0) ask_gpu();
+        s_fill();
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+
+void platform_audio_start(void (*fill)(void)) {
+    s_fill = fill;
+    xTaskCreatePinnedToCore(audio_task, "audio", 4096, nullptr, 5, nullptr, 0);
+}
+
+static int write_serial(void *, const char *text, int len) {
+    Serial.write((const uint8_t *)text, (size_t)len);
+    return len;
+}
+
+void setup() {
+    Serial.begin(115200);
+    Serial.setTxTimeoutMs(0); // drop text that nobody reads instead of waiting
+    pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+    // printf() goes to the same port
+    FILE *out = funopen(nullptr, nullptr, write_serial, nullptr, nullptr);
+    setvbuf(out, nullptr, _IOLBF, 256);
+    stdout = out;
+
+    demo_setup();
+
+    esp_timer_handle_t button;
+    esp_timer_create_args_t every_ms = {};
+    every_ms.callback = [](void *) { lv_port_indev_sample(); };
+    every_ms.name = "button";
+    esp_timer_create(&every_ms, &button);
+    esp_timer_start_periodic(button, 1000);
+}
+
+void loop() { demo_loop(); }

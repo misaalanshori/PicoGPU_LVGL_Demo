@@ -1,15 +1,13 @@
 #include "shared_state.h"
 #include "audio.h"
-#include "pico_hdmi/video_output.h"
-#include "pico_hdmi/hstx_data_island_queue.h"
-#include "pico_hdmi/hstx_packet.h"
+#include "audio_impl.h"
+#include "platform.h"
 #include <math.h>
 
 // Audio global allocations
 int16_t sine_table[SINE_TABLE_SIZE];
 uint32_t audio_phase = 0;
 uint32_t phase_increment = 0;
-int audio_frame_counter = 0;
 int melody_index = 0;
 int note_frames_remaining = 0;
 volatile sfx_type_t current_sfx = SFX_NONE;
@@ -104,24 +102,25 @@ static inline int16_t get_sine_sample(void) {
     return 0;
 }
 
+// Called regularly by a task of its own, so that a slow picture does not
+// interrupt the sound
 void generate_audio(void) {
-    int iterations = 0;
-    while (hstx_di_queue_get_level() < 200 && iterations < 50) {
-        iterations++;
-        audio_sample_t samples[4];
-        for (int i = 0; i < 4; i++) {
-            int16_t s = get_sine_sample();
-            samples[i].left = s;
-            samples[i].right = s;
-        }
+    // Frame-level melody updates
+    static uint32_t last_frame = 0;
+    const uint32_t frame = platform_video_frames();
+    while (last_frame != frame) {
+        last_frame++;
+        advance_melody();
+    }
 
-        hstx_packet_t packet;
-        audio_frame_counter = hstx_packet_set_audio_samples(&packet, samples, 4, audio_frame_counter);
-
-        hstx_data_island_t island;
-        hstx_encode_data_island(&island, &packet, false, DI_HSYNC_ACTIVE);
-        if (!hstx_di_queue_push(&island)) {
-            break;
+    int wanted = platform_audio_wanted();
+    while (wanted > 0) {
+        int16_t samples[240];
+        const int count = wanted < 240 ? wanted : 240;
+        for (int i = 0; i < count; i++) {
+            samples[i] = get_sine_sample();
         }
+        platform_audio_write(samples, count);
+        wanted -= count;
     }
 }

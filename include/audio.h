@@ -1,6 +1,4 @@
-
-#include "hardware/clocks.h"
-
+#include <stdint.h>
 #include <string.h>
 
 typedef struct {

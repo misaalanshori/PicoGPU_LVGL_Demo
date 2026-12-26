@@ -1,5 +1,5 @@
 #include "shared_state.h"
-#include "pico/stdlib.h"
+#include "platform.h"
 #include "demo_water.h"
 #include "demo_pipes.h"
 #include "demo_3d.h"
@@ -583,7 +583,7 @@ void build_ui(void) {
 
     lv_obj_t *lbl_mcu = lv_label_create(tab3);
     if (lbl_mcu) {
-        lv_label_set_text(lbl_mcu, "MCU: Raspberry Pi RP2350 @ 384 MHz");
+        lv_label_set_text(lbl_mcu, "MCU: ESP32-S3 @ 240 MHz, GPU: PicoGPU (RP2350)");
     }
 
     lv_obj_t *lbl_signal = lv_label_create(tab3);
