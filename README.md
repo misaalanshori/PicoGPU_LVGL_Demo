@@ -143,6 +143,15 @@ pio run -e board_test -t upload --upload-port COM3
 python test/board.py
 ```
 
-Flash `esp32s3` again afterwards. The first test needs what the test in
-`PicoGPU_LVGL_Driver` needs and one build of this project, the second one
-`pip install pyserial`.
+Flash `esp32s3` again afterwards. Keep your hands off the button and the web page
+meanwhile, or the PC loses count.
+
+**The web remote**: one page that no longer listens, like a phone that has gone to sleep,
+must not hold up the others.
+
+```powershell
+python test/remote.py
+```
+
+The first test needs what the test in `PicoGPU_LVGL_Driver` needs and one build of this
+project, the second one `pip install pyserial`, the last one nothing.
