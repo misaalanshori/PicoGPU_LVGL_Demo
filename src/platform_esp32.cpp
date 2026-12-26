@@ -16,17 +16,42 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 uint32_t time_us_32(void) { return micros(); }
 void sleep_ms(uint32_t ms) { delay(ms); }
 
+#ifdef BOARD_TEST
+// test/board.py presses and releases the button with the characters 1 and 2. Like the
+// button they must not wait for the main loop.
+static volatile bool s_remote_down;
+static QueueHandle_t s_typed;
+
+static void remote_task(void *) {
+    for (;; vTaskDelay(1)) {
+        while (Serial.available()) {
+            const char c = (char)Serial.read();
+            if (c == 1 || c == 2) s_remote_down = c == 1;
+            else xQueueSend(s_typed, &c, 0);
+        }
+    }
+}
+
+int getchar_timeout_us(uint32_t timeout_us) {
+    (void)timeout_us;
+    char c;
+    return xQueueReceive(s_typed, &c, 0) ? c : PICO_ERROR_TIMEOUT;
+}
+#else
+static const bool s_remote_down = false;
+
 int getchar_timeout_us(uint32_t timeout_us) {
     (void)timeout_us;
     return Serial.available() ? Serial.read() : PICO_ERROR_TIMEOUT;
 }
+#endif
 
 void platform_led(bool on) {
     const uint8_t level = on ? 12 : 0;
     neopixelWrite(RGB_LED_PIN, level, level, level);
 }
 
-bool platform_button_down(void) { return digitalRead(BUTTON_PIN) == LOW; }
+bool platform_button_down(void) { return digitalRead(BUTTON_PIN) == LOW || s_remote_down; }
 uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
 uint32_t platform_video_restarts(void) { return lv_picogpu_get_stats()->restarts; }
 
@@ -129,6 +154,10 @@ void setup() {
 
     // Arduino's loop() runs on core 1; core 0 has time left
     xTaskCreatePinnedToCore(helper_task, "helper", 8 * 1024, nullptr, 1, &s_helper, 0);
+#ifdef BOARD_TEST
+    s_typed = xQueueCreate(256, 1);
+    xTaskCreatePinnedToCore(remote_task, "remote", 3 * 1024, nullptr, 3, nullptr, 0);
+#endif
 
     demo_setup();
 
@@ -140,4 +169,31 @@ void setup() {
     esp_timer_start_periodic(button, 1000);
 }
 
+#ifdef BOARD_TEST
+// Once a second: how fast everything is
+static void report(uint32_t loop_us) {
+    static uint32_t from, longest, loops, video;
+    static lv_picogpu_stats_t old;
+    if (loop_us > longest) longest = loop_us;
+    loops++;
+    if (millis() - from < 1000) return;
+    const lv_picogpu_stats_t now = *lv_picogpu_get_stats();
+    const uint32_t frames = lv_picogpu_esp32_frame_count(), ms = millis() - from;
+    printf("[test] %u ms: video %u, refreshes %u, loops %u, longest %u us, tasks %u slow %u, uploads %u bytes, silences %u, lost %u, restarts %u, heap %u\r\n",
+           (unsigned)ms, (unsigned)(frames - video), (unsigned)(now.refreshes - old.refreshes), (unsigned)loops, (unsigned)longest,
+           (unsigned)(now.tasks - old.tasks), (unsigned)(now.slow_tasks - old.slow_tasks), (unsigned)(now.upload_bytes - old.upload_bytes),
+           (unsigned)s_underruns, (unsigned)now.lost_transfers, (unsigned)now.restarts, (unsigned)ESP.getFreeHeap());
+    old = now;
+    video = frames;
+    from = millis();
+    longest = loops = 0;
+}
+
+void loop() {
+    const uint32_t start = micros();
+    demo_loop();
+    report(micros() - start);
+}
+#else
 void loop() { demo_loop(); }
+#endif
