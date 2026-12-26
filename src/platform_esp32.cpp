@@ -109,6 +109,7 @@ static void save_settings(void) {
 // The GPU
 // ---------------------------------------------------------------------------
 static const lv_picogpu_port_t *s_port;
+static bool s_borrowed; // LVGL does not use the GPU at the moment
 
 bool platform_display(void) {
     const lv_picogpu_esp32_config_t wiring = LV_PICOGPU_ESP32_CONFIG_DEFAULT();
@@ -133,6 +134,8 @@ bool platform_display(void) {
 uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
 uint32_t platform_video_time_us(void) { return (uint32_t)lv_picogpu_esp32_frame_time(); }
 void platform_set_dither(bool on) { lv_picogpu_set_dither(on); }
+void platform_gpu_lock(void) { lv_picogpu_lock(); }
+void platform_gpu_unlock(void) { lv_picogpu_unlock(); }
 
 void platform_gpu_stats(platform_gpu_stats_t *stats) {
     const lv_picogpu_stats_t *s = lv_picogpu_get_stats();
@@ -165,7 +168,11 @@ static void ask_gpu(void) {
 }
 
 static void start_sound(void) {
-    gpu_audio_config_in_vram(RATE, 1, lv_picogpu_reserved(), SOUND_BUFFER);
+    // The samples are at the end of VRAM. LVGL has it reserved, and the demos fill VRAM
+    // from the start and never get that far. Next to a script heap there is no memory
+    // for the packets, so it stays silent there.
+    const uint32_t place = s_borrowed ? (gpu_get_vram_used() + gpu_get_vram_free() - SOUND_BUFFER) & ~3u : lv_picogpu_reserved();
+    gpu_audio_config_in_vram(RATE, 1, place, SOUND_BUFFER);
     ask_gpu();
 }
 
@@ -199,7 +206,7 @@ static void audio_task(void *) {
         if (i % 200 == 0) {
             lv_picogpu_lock();
             ask_gpu();
-            if (!s_capacity && gpu_get_profile() != 0xFF) start_sound(); // the start, or the GPU was reset
+            if (!s_capacity && !s_borrowed && gpu_get_profile() != 0xFF) start_sound(); // the start, or the GPU was reset
             lv_picogpu_unlock();
         }
         s_fill();
@@ -210,6 +217,35 @@ static void audio_task(void *) {
 void platform_audio_start(void (*fill)(void)) {
     s_fill = fill;
     xTaskCreatePinnedToCore(audio_task, "audio", 4096, nullptr, 5, nullptr, 0);
+}
+
+// ---------------------------------------------------------------------------
+// The GPU without LVGL
+// ---------------------------------------------------------------------------
+void platform_gpu_take(void) {
+    lv_picogpu_lock();
+    lv_picogpu_suspend();
+    s_borrowed = true;
+    gpu_batch_begin(s_port->buffer, s_port->buffer_size, s_port->send);
+    lv_picogpu_unlock();
+}
+
+void platform_gpu_give_back(void) {
+    lv_picogpu_lock();
+    s_borrowed = false;
+    if (lv_picogpu_resume()) start_sound();
+    lv_picogpu_unlock();
+}
+
+void platform_gpu_profile(uint8_t profile, bool reserve_vm) {
+    gpu_system_config(profile, reserve_vm ? GPU_RESERVE_VM_YES : GPU_RESERVE_VM_NO);
+    start_sound();
+}
+
+bool platform_gpu_reset(void) {
+    gpu_batch_flush();
+    s_capacity = 0;
+    return lv_picogpu_esp32_reset();
 }
 
 // ---------------------------------------------------------------------------

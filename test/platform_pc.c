@@ -5,7 +5,10 @@
 #include "platform.h"
 #include "remote.h"
 #include "ui.h"
+#include "gpu.h"
+#include "gpu_driver.h"
 #include "host.h"
+#include "lv_picogpu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,11 +42,22 @@ void platform_save(const char *key, int value) {
     printf("too many settings\n"); exit(1);
 }
 
+/* The demos of the lab always use the PC's GPU, also when LVGL draws by itself */
 bool platform_display(void) { host_display(); return true; }
 uint32_t platform_video_frames(void) { return (uint32_t)(now_us * 60 / 1000000); }
 uint32_t platform_video_time_us(void) { return (uint32_t)(now_us - now_us % 16667); }
 void platform_set_dither(bool on) { (void)on; }
 void platform_gpu_stats(platform_gpu_stats_t *s) { *s = (platform_gpu_stats_t){ .refreshes = platform_video_frames(), .tasks = 100, .spi_mhz = 40 }; }
+static bool taken;
+void platform_gpu_take(void) { taken = test_gpu_borrowed = true; if (host_gpu) lv_picogpu_suspend(); }
+void platform_gpu_give_back(void) { taken = test_gpu_borrowed = false; if (host_gpu && !lv_picogpu_resume()) { printf("resume failed\n"); exit(1); } }
+void platform_gpu_lock(void) {}
+void platform_gpu_unlock(void) {}
+void platform_gpu_profile(uint8_t profile, bool reserve_vm) {
+    if (!taken) { printf("SYSTEM_CONFIG while LVGL has the GPU\n"); exit(1); }
+    gpu_system_config(profile, reserve_vm);
+}
+bool platform_gpu_reset(void) { gpu_soft_reset(); return true; }
 
 /* The sound is computed, but nobody hears it */
 static void (*fill)(void);
@@ -94,7 +108,7 @@ int main(int argc, char **argv) {
 
     /* Everything with the button: open, select, press, go home */
     click(); run(200);                show("home-second");
-    for (int i = 0; i < 9; i++) click();
+    for (int i = 0; i < 11; i++) click();
     down = true; run(300);            show("home-holding");
     run(300); down = false; run(500); expect("clock"); show("clock");
     press(700); run(1500);            show("clock-running");
@@ -113,6 +127,7 @@ int main(int argc, char **argv) {
     tell("dark 0"); run(100);         show("settings-light");
     visit("system");                  show("system-light");
     visit("clock");                   show("clock-light");
+    visit("lab");                     show("lab-light");
     tell("key home"); run(400);       show("home-light");
     tell("dark 1");
     visit("system");                  show("system");
@@ -129,6 +144,18 @@ int main(int argc, char **argv) {
     visit("flappy");                  show("flappy");
     for (int i = 0; i < 9; i++) { char text[40]; press(40); run(340); snprintf(text, sizeof text, "flappy-%d", i); show(text); }
     run(3000);                        show("flappy-over");
+
+    /* The lab: all demos, forwards with the button, then back */
+    visit("lab");                     show("lab");
+    press(700); run(300); expect("boot");
+    for (int i = 1; i <= lab_app_count; i++) { run(300); click(); run(150); expect(lab_apps[i % lab_app_count].id); }
+    tell("key left"); expect("script");
+    press(700); run(400); expect("lab"); show("lab-after-script");
+    tell("app slideshow"); run(300); expect("boot");
+    if (!strstr(state, "\"auto\":1")) { printf("no slideshow: %s\n", state); exit(1); }
+    run(4500); expect("profiles");
+    tell("key back"); run(400); expect("home"); show("home-after-slideshow");
+    if (test_gpu_stats.foreign < 8) { printf("the demos did not run\n"); exit(1); }
 
     lv_mem_monitor_t m;
     lv_mem_monitor(&m);

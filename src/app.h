@@ -29,15 +29,16 @@ struct app {
     bool on_press;                  /* the action must not wait until the button is released */
     void (*open)(const app_t *app);
     void (*close)(void);
-    void (*tick)(void);             /* 50 times per second */
+    void (*tick)(void);             /* 50 times per second... */
+    bool fast;                      /* ...or as often as possible */
     bool (*key)(app_key_t key);     /* true: the app has dealt with it */
     void (*type)(char c);           /* text from the serial port or the remote */
     int arg;
 };
 
-/* The apps of the home screen. */
-extern const app_t home_apps[];
-extern const int home_app_count;
+/* The apps of the home screen and those in the GPU lab. */
+extern const app_t home_apps[], lab_apps[];
+extern const int home_app_count, lab_app_count;
 
 void apps_start(void);
 void app_open(const app_t *app);
@@ -55,6 +56,10 @@ void app_command(const char *line);
 /* button.c: one button for everything */
 void button_sample(void);  /* every millisecond, from anywhere */
 void button_poll(void);    /* from the main loop */
+
+/* What the GPU lab shows as its extra state: the slideshow is running */
+bool lab_auto(void);
+void lab_set_auto(bool on);
 
 #ifdef __cplusplus
 }

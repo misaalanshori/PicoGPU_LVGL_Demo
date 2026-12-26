@@ -55,6 +55,21 @@ void platform_gpu_stats(platform_gpu_stats_t *stats);
 /* Spread the rounding of colors, see lv_picogpu_set_dither() */
 void platform_set_dither(bool on);
 
+/* Between these two LVGL does not draw, and gpu_* functions may be called, with the
+ * lock held. They are collected and sent by gpu_batch_flush(), gpu_end_frame() and
+ * queries. */
+void platform_gpu_take(void);
+void platform_gpu_give_back(void);
+void platform_gpu_lock(void);
+void platform_gpu_unlock(void);
+
+/* gpu_system_config(), and the sound goes on, except next to a script heap. It uses the
+ * last SOUND_BUFFER bytes of VRAM. */
+void platform_gpu_profile(uint8_t profile, bool reserve_vm);
+
+/* Pull the RESET pin. The GPU has no profile afterwards. */
+bool platform_gpu_reset(void);
+
 /*---------------------------------------------------------------------------
  * Sound
  *--------------------------------------------------------------------------*/

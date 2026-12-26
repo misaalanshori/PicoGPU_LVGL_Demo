@@ -43,6 +43,17 @@ void visual_close(void);
 void visual_tick(void);
 bool visual_key(app_key_t key);
 
+void lab_open(const app_t *app);
+void lab_close(void);
+void lab_select(const app_t *app); /* what is selected when it opens the next time */
+
+/* The demos of PicoGPU_Demo, see scenes/scene_app.cpp. arg: its number in lab_apps */
+#define SLIDESHOW (-1)
+void scene_open(const app_t *app);
+void scene_close(void);
+void scene_tick(void);
+bool scene_key(app_key_t key);
+
 #ifdef __cplusplus
 }
 #endif

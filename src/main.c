@@ -59,6 +59,8 @@ void demo_loop(void) {
         last_tick = now;
         app_tick();
     }
+    const app_t *app = app_current();
+    if (app && app->fast) app->tick();
     clock_app_background();
 
     if (platform_video_frames() - last_blink >= 30) {
