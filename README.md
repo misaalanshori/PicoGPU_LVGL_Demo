@@ -1,35 +1,64 @@
 # PicoGPU_LVGL_Demo
 
-A small [LVGL](https://lvgl.io) desktop with sound, controlled with a single button. It
-runs on an ESP32-S3 and shows its picture on an HDMI monitor through a
-[PicoGPU](https://github.com/misaalanshori/PicoGPU).
+A small desktop with apps, sound and a web remote. It runs on an ESP32-S3 and shows its
+picture on an HDMI monitor through a [PicoGPU](https://github.com/misaalanshori/PicoGPU).
+The user interface is made with [LVGL](https://lvgl.io); `PicoGPU_LVGL_Driver` turns its
+drawing into commands for the GPU.
 
-It is a port of the `LVGL_HDMI` branch of PicoGPU, where the same program ran on the
-Pico 2 itself and LVGL computed every pixel. Here the ESP32 only sends drawing
-commands, through `PicoGPU_LVGL_Driver`. Screens, controls,
-melodies and behaviour are the same.
+![The home screen: time, a QR code for the web remote, and the apps](docs/home.png)
 
 ## What is in it
 
-| Tab | |
+| App | |
 |---|---|
-| Dashboard | Clock and Pomodoro timer. The clock can be set over USB |
-| Controls | Theme, music (Tetris, white noise, rain, silence), a slider |
-| Editor | Shows what you type in the serial monitor, with cursor keys |
-| Demo | Water, pipes, a 3D landscape, a raytracer |
-| System | Memory and counters |
-| Game | Flappy bird |
+| Clock | Time and date, and a timer for work, breaks, or as a stopwatch. It goes on when you leave |
+| Notes | Shows what you type on the web page or in the serial monitor |
+| Settings | Dark or light, music, volume, dithering. They are remembered |
+| System | Speed, memory, Wi-Fi |
+| Flappy | One button is enough |
+| Water, Pipes, Landscape, Raytracer | Moving pictures that the ESP32 computes and the GPU enlarges |
+| GPU Lab | All 18 demos of [PicoGPU_Demo](https://github.com/misaalanshori/PicoGPU_Demo), each as an app |
+| Slideshow | The 18 demos in turn |
+| Help | Button and remote |
 
-The **BOOT** button does everything:
+## One button
+
+The **BOOT** button does everything. The bottom line of the screen says what is possible.
 
 | | |
 |---|---|
-| Hold (0.8 s) | Next tab |
-| Click | Press the selected button; in the game: flap; in the demos: splash, restart, beep |
-| Double-click | Select the next button; in the demos: back to the menu |
+| Click | Selects the next thing. In a game or demo: its action, like flap, splash, next demo |
+| Hold | Opens or presses what is selected, or goes back if there is nothing to select |
+| Keep holding | Home |
 
-Setting the clock: send a line like `{"time": "07:08:09", "date": "2027-01-02"}` while
-the dashboard is open.
+## The web remote
+
+![The web remote](docs/remote.jpg)
+
+Scan the code on the home screen or open the address below it. Phone or computer must be
+in the same network. On a computer the arrow keys, Enter, Esc, Home, + and - work too, and
+in the notes you can simply type.
+
+Everybody in your network can use it: there is no password. It can do nothing but operate
+this program.
+
+For scripts there is one more way, with the commands that the page uses, one per line:
+
+```powershell
+curl.exe -d "app water" http://picogpu.local/api/command
+```
+
+| Command | |
+|---|---|
+| `key up` | Also `down`, `left`, `right`, `ok`, `back`, `home`, and `click` for the button |
+| `app water` | Opens an app. `http://picogpu.local/api/apps` lists them |
+| `text Hello\n` | Types; `\n` is a new line, `\b` deletes |
+| `volume 60`, `music 1`, `dark 0`, `dither 1` | Settings. Music: 0 Tetris, 1 rain, 2 noise, 3 off |
+| `auto 1` | Slideshow in the lab |
+| `time 2026-12-26 20:51:49` | Sets the clock, which otherwise comes from the internet |
+
+`http://picogpu.local/api/state` tells what is going on. The serial port understands the
+same commands, except while the notes are open.
 
 ## Run it
 
@@ -37,59 +66,78 @@ You need the [boards and wires of PicoGPU](https://github.com/misaalanshori/Pico
 with firmware 1.3.0 or newer, [PlatformIO](https://platformio.org), and
 `PicoGPU_LVGL_Driver` next to this folder.
 
+For the web remote, tell it your Wi-Fi (2.4 GHz). Git ignores the new file, so your
+password stays with you:
+
+```powershell
+Copy-Item include\wifi_config.example.h include\wifi_config.h
+notepad include\wifi_config.h
+```
+
+Then:
+
 ```powershell
 pio run -e esp32s3 -t upload --upload-port COM3
-pio device monitor -b 115200
 ```
 
 `COM3` stands for the port of the ESP32-S3; `pio device list` shows it as
-`VID:PID=303A:...`. The log should say:
+`VID:PID=303A:...`. In the serial monitor (`pio device monitor -b 115200`):
 
 ```
 [main] PicoGPU ready, SPI at 40.0 MHz
-[main] LVGL display and input drivers registered
+[main] ready
+[wifi] http://192.168.1.50
 ```
 
-A lower clock means long or loose wires; it works, but pictures change more slowly.
-`ERROR: no PicoGPU found!` means that the GPU does not answer or its firmware is too old.
-
-## What changed in the port
-
-| Original | Here |
+| What you see | Reason |
 |---|---|
-| `lv_port_disp.c` renders strips, converts them to 8 bits and copies them | The driver sends commands. Same 640x360 picture in the middle of 640x480 |
-| Sound packets are made on the second core | Samples go to the GPU's buffer from a small task (`platform_esp32.cpp`) |
-| Button on GPIO 23, looked at once per loop | BOOT button, looked at every millisecond, so that clicks also count while a slow picture is drawn |
-| The raytracer and the landscape run on one core | On both cores, with identical pictures |
+| `ERROR: no PicoGPU found!` | The GPU does not answer, or its firmware is too old |
+| Less than 40 MHz | Long or loose wires. It works, but pictures change more slowly |
+| `Connecting...` on the home screen | Name or password of the Wi-Fi, or it has only 5 GHz |
 
-Everything that depends on the board is in `src/platform_esp32.cpp`.
+## How it works
 
-Pictures per second in the graphic demos (original: calculated by the PicoGPU simulator
-for a Pico 2 at 384 MHz; port: measured on the board at 40 MHz SPI):
+LVGL draws everything except the demos of the lab. For those it hands over the GPU:
+`lv_picogpu_suspend()`, then the demo sets its own video profile and draws with the host
+SDK, then `lv_picogpu_resume()`. That is why the monitor goes dark for a moment when you
+enter or leave the lab. Sound goes on, except in the script demo, which needs the memory
+for itself.
 
-| | Original | Port |
-|---|---|---|
-| Water | 21 | 38 |
-| Pipes | 12 | 46 |
-| Landscape | 9 | 20 |
-| Raytracer | 4 | 7 |
+| Folder | Contents |
+|---|---|
+| `src/apps.c` | The list of apps, what keys do, the commands |
+| `src/ui.c` | The look, and what is selected |
+| `src/button.c` | Click, hold, keep holding |
+| `src/apps/` | One file for each app |
+| `src/scenes/` | The demos of PicoGPU_Demo and the app that runs them |
+| `src/visuals/` | What computes water, pipes, landscape, raytracer |
+| `src/platform_esp32.cpp`, `src/remote_esp32.cpp` | All that depends on the board: GPU, sound, button; Wi-Fi and web server |
+| `web/index.html` | The remote. It becomes part of the program |
+
+**A new app** is a line in `src/apps.c` with the functions to open and close it. It shows
+up on the home screen and on the web page.
+
+This program began as an exact port of the `LVGL_HDMI` branch of PicoGPU, where LVGL ran
+on the Pico 2 itself. The history still has that version.
 
 ## Tests
 
-**On the PC**, without hardware: takes a tour through all tabs with a fake button, once
-with the PicoGPU driver and once with LVGL's own renderer, and compares the pictures.
+**On the PC**, without hardware: a tour through all apps with button, remote and serial
+port, once with the PicoGPU driver and once with LVGL's own renderer. The pictures have to
+be the same.
 
 ```powershell
 python test/run.py
 ```
 
-**On the board**: the PC presses the button over USB and watches the log.
+**On the board**: the PC presses the button over USB, opens every app and every demo, and
+watches the log.
 
 ```powershell
 pio run -e board_test -t upload --upload-port COM3
 python test/board.py
 ```
 
-Flash `esp32s3` again afterwards. The first test needs what
-the test in `PicoGPU_LVGL_Driver` needs and one build of this
-project, the second one `pip install pyserial`.
+Flash `esp32s3` again afterwards. The first test needs what the test in
+`PicoGPU_LVGL_Driver` needs and one build of this project, the second one
+`pip install pyserial`.
