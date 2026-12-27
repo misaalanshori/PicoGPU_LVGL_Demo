@@ -62,19 +62,19 @@ void debug_overlay_begin_frame(uint8_t scene_idx) {
         if (evts[i].event_type == GPU_EVT_ERROR) {
             dbg_error_count++;
             dbg_last_error = (uint8_t)evts[i].payload;
-            debug_log("[GPU ERR] %s (0x%02X) in scene %u",
-                      error_name(dbg_last_error), dbg_last_error, scene_idx);
+            debug_log("[GPU ERR] %s (0x%02X), command 0x%02X, in scene %u", error_name(dbg_last_error), dbg_last_error,
+                      GPU_EVT_ERROR_OPCODE(evts[i].payload), scene_idx);
         } else if (evts[i].event_type == GPU_EVT_VRAM_NEARLY_FULL) {
             debug_log("[WARN] VRAM nearly full: %lu bytes free", (unsigned long)evts[i].payload);
         } else if (evts[i].event_type == GPU_EVT_BUFFER_OVERFLOW) {
-            overflow_count++;
+            overflow_count += evts[i].payload;
         }
         // GPU_EVT_FRAME_COMPLETE and other events are silently consumed
     }
 
     // Print overflow summary at most once per second
     if (overflow_count > 0 && (now_ms - s_last_overflow_log_ms) >= 1000) {
-        debug_log("[WARN] Event ring overflowed (%lu overflow sentinels in last drain)",
+        debug_log("[WARN] Event ring overflowed, %lu events lost",
                   (unsigned long)overflow_count);
         s_last_overflow_log_ms = now_ms;
     }
