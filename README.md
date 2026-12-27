@@ -89,7 +89,7 @@ pio run -e esp32s3 -t upload --upload-port COM3
 `VID:PID=303A:...`. In the serial monitor (`pio device monitor -b 115200`):
 
 ```
-[main] PicoGPU ready, SPI at 40.0 MHz
+[main] PicoGPU ready, SPI at 80.0 MHz
 [main] ready
 [wifi] http://192.168.1.50
 ```
