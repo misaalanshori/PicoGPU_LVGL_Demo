@@ -228,7 +228,7 @@ void remote_start(const char *apps_json) {
     WiFi.setSleep(false); // otherwise every key press waits for the next beacon
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     sntp_set_time_sync_notification_cb([](struct timeval *) { s_time_arrived = true; });
-    configTzTime(TIME_ZONE, "pool.ntp.org");
+    configTzTime(TIME_ZONE, "pool.ntp.org", "time.cloudflare.com", "time.google.com"); // the next one if one does not answer
 }
 
 void remote_info(remote_info_t *info) {
