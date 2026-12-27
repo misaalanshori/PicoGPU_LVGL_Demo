@@ -153,5 +153,8 @@ must not hold up the others.
 python test/remote.py
 ```
 
+With the `board_test` program, `--drop` also cuts the Wi-Fi: the board has to come back
+by itself.
+
 The first test needs what the test in `PicoGPU_LVGL_Driver` needs and one build of this
 project, the second one `pip install pyserial`, the last one nothing.

@@ -49,8 +49,23 @@ static void add_commands(char *text) {
     }
 }
 
+// The library connects again only after some reasons for a disconnection and gives up
+// for good after the others. A router that restarts must not end the remote.
+#define TRY_AGAIN_MS 15000u
+static void stay_connected(void) {
+    static uint32_t since; // the last time it was connected, or the last attempt
+    const uint32_t now = millis();
+    if (WiFi.status() == WL_CONNECTED) { since = now; return; }
+    if (now - since < TRY_AGAIN_MS) return;
+    since = now;
+    printf("[wifi] connecting again\r\n");
+    WiFi.disconnect();
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
 bool remote_poll(char *line, size_t size) {
     if (!s_commands) return false;
+    stay_connected();
     if (s_time_arrived) { // from the internet
         s_time_arrived = false;
         const time_t now = time(nullptr);
@@ -60,6 +75,9 @@ bool remote_poll(char *line, size_t size) {
     }
     char command[MAX_COMMAND];
     if (!xQueueReceive(s_commands, command, 0)) return false;
+#ifdef BOARD_TEST
+    if (strcmp(command, "wifi drop") == 0) WiFi.disconnect(); // for test/remote.py: the library does not come back from this
+#endif
     strlcpy(line, command, size);
     return true;
 }

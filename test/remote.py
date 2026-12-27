@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """A page that no longer listens must not hold up the web remote.
 
-    python test/remote.py [picogpu.local]
+    python test/remote.py [picogpu.local] [--drop]
 
 A phone that goes to sleep or leaves the Wi-Fi stays connected as far as the board
 knows. This opens such a connection next to an ordinary one, changes the state until
 nothing more fits into the first, and then measures how long the board takes to answer.
 Nothing on the screen changes.
+
+--drop, with the board_test program: also makes the board lose the Wi-Fi in a way that
+the library does not recover from. It has to be back within half a minute.
 """
 import base64, os, socket, sys, time, urllib.request
 
-host = socket.gethostbyname(sys.argv[1] if len(sys.argv) > 1 else "picogpu.local")
+names = [a for a in sys.argv[1:] if a != "--drop"]
+host = socket.gethostbyname(names[0] if names else "picogpu.local")
 
 
 def open_page(buffer=None):
@@ -53,5 +57,23 @@ for _ in range(8):
     command(page, "state")
     time.sleep(0.1)
 print(f"slowest answer: {slowest:.2f} s")
-print("PASS" if slowest < 1 else "FAIL: a page that does not listen holds up the board")
-sys.exit(slowest >= 1)
+if slowest >= 1:
+    sys.exit("FAIL: a page that does not listen holds up the board")
+
+if "--drop" in sys.argv:
+    def answers():
+        try:
+            return bool(urllib.request.urlopen(f"http://{host}/api/state", timeout=1).read())
+        except OSError:
+            return False
+
+    command(page, "wifi drop")
+    start = time.time()
+    time.sleep(3)
+    if answers():
+        sys.exit("FAIL: still there; is the board_test program on the board?")
+    while not answers():
+        if time.time() - start > 40:
+            sys.exit("FAIL: does not connect to the Wi-Fi again")
+    print(f"back after {time.time() - start:.0f} s")
+print("PASS")
