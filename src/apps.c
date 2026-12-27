@@ -203,5 +203,8 @@ void app_tick(void) {
     if (current && current->tick && !current->fast) current->tick();
     if (!current) home_tick();
     if (++slow % 10 == 0) ui_tick();
+    static bool knows_time;
+    clock_time_t t;
+    if (!knows_time && clock_now(&t)) knows_time = changed = true; // the web page sends its own time otherwise
     if (changed) { changed = false; publish(); }
 }
