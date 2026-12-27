@@ -107,11 +107,34 @@ elif max(pauses) > 1:
 if a.skip_tour or problems:
     finish()
 
-go_home()                       # if an app is open
-go_home()                       # from the lab
-hold()                          # opens what is selected; back home that app is selected
-opened = [t.split()[1] for t in lines if t.startswith("[app] ")][-1]
-at = HOME.index(opened) if opened in HOME else 0
+def opened_apps():
+    return [t.split()[1] for t in lines if t.startswith("[app] ")]
+
+
+# Whatever is open: back to the home screen. Some apps react slowly, and a button that is
+# pressed before they are gone does not count.
+for _ in range(8):
+    go_home()
+    run(1)
+    if opened_apps()[-1:] == ["home"]:
+        break
+opened = None
+for _ in range(4):              # opens what is selected; back home that app is selected
+    seen = len(opened_apps())
+    hold()
+    for _ in range(20):
+        if len(opened_apps()) > seen:
+            break
+        run(0.1)
+    opened = (opened_apps() or [None])[-1]
+    if opened in HOME:
+        break
+    go_home()
+    run(1)
+if opened not in HOME:
+    problems.append("the home screen cannot be reached")
+    finish()
+at = HOME.index(opened)
 for i in range(len(HOME)):
     app = HOME[(at + i) % len(HOME)]
     if i:
