@@ -21,12 +21,16 @@ void ui_set_dark(bool dark);
 
 /* A screen with a title bar and a line of help. Returns the part in between, PART_W x
  * PART_H, without padding. It becomes visible with ui_show(). `app` NULL: no title. */
-#define UI_BAR 36
-#define UI_HINT 28
-#define PART_W SCREEN_W
-#define PART_H (SCREEN_H - UI_BAR - UI_HINT)
+#define SCREEN_W (platform_screen_w())
+#define SCREEN_H (platform_screen_h())
+#define UI_BAR   (SCREEN_H < 300 ? 26 : 36)
+#define UI_HINT  (SCREEN_H < 300 ? 20 : 28)
+#define PART_W   SCREEN_W
+#define PART_H   (SCREEN_H - UI_BAR - UI_HINT)
 lv_obj_t *ui_screen(const app_t *app);
 void ui_show(lv_obj_t *part, bool forward);
+void ui_set_rebuild(bool on);        /* true: ui_show() replaces screen without animation */
+void ui_resolution_changed(void);    /* re-align persistent overlays after profile change */
 /* Fill the title bar with something of your own, like the home screen does */
 lv_obj_t *ui_bar(lv_obj_t *part);
 

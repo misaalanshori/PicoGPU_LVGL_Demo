@@ -33,11 +33,18 @@ uint32_t platform_free_heap(void);
 /*---------------------------------------------------------------------------
  * The GPU
  *--------------------------------------------------------------------------*/
-#define SCREEN_W 640
-#define SCREEN_H 480
+/* Current LVGL screen size, matching the active display profile */
+int platform_screen_w(void);
+int platform_screen_h(void);
 
 /* The LVGL display. false: there is no PicoGPU, or its firmware is too old */
 bool platform_display(void);
+
+/* Switch the active display profile at runtime. false: GPU rejected it */
+bool platform_set_profile(uint8_t profile_id);
+
+/* Refresh indexed palette (e.g. 2bpp dark/light) without reconfiguring the profile */
+void platform_update_palette(bool dark);
 
 /* Pictures shown by the display, 60 per second, and when the last one was finished */
 uint32_t platform_video_frames(void);

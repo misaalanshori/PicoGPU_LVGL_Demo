@@ -14,6 +14,7 @@ static lv_style_t knob_style, toast_style;
 lv_style_t ui_muted_style, ui_track_style, ui_accent_style, ui_cursor_style;
 static lv_obj_t *toast;
 static uint32_t toast_until;
+static bool rebuilding;
 
 /* What a screen knows, in its user data */
 typedef struct {
@@ -195,15 +196,16 @@ lv_obj_t *ui_screen(const app_t *app) {
     lv_obj_set_user_data(scr, s);
     lv_obj_add_event_cb(scr, screen_deleted, LV_EVENT_DELETE, s);
 
+    const bool small = SCREEN_H < 300;
     s->bar = ui_box(scr, 0, 0, SCREEN_W, UI_BAR);
     lv_obj_add_style(s->bar, &bar_style, 0);
-    s->wifi = ui_muted(s->bar, 14, LV_SYMBOL_WIFI);
-    lv_obj_align(s->wifi, LV_ALIGN_RIGHT_MID, -16, 0);
+    s->wifi = ui_muted(s->bar, small ? 12 : 14, LV_SYMBOL_WIFI);
+    lv_obj_align(s->wifi, LV_ALIGN_RIGHT_MID, small ? -10 : -16, 0);
     if (app) {
-        s->clock = ui_text(s->bar, 14, "");
-        lv_obj_align(s->clock, LV_ALIGN_RIGHT_MID, -46, 0);
-        lv_obj_t *title = ui_text(s->bar, 18, app->name);
-        lv_obj_align(title, LV_ALIGN_LEFT_MID, 64, 0);
+        s->clock = ui_text(s->bar, small ? 12 : 14, "");
+        lv_obj_align(s->clock, LV_ALIGN_RIGHT_MID, small ? -32 : -46, 0);
+        lv_obj_t *title = ui_text(s->bar, small ? 14 : 18, app->name);
+        lv_obj_align(title, LV_ALIGN_LEFT_MID, small ? 48 : 64, 0);
     }
 
     lv_obj_t *part = ui_box(scr, 0, UI_BAR, PART_W, PART_H);
@@ -222,17 +224,24 @@ lv_obj_t *ui_screen(const app_t *app) {
 /* The way back is selectable too, after everything else */
 static void add_back_button(lv_obj_t *part) {
     screen_t *s = screen_of(part);
-    lv_obj_t *b = ui_button(s->bar, 40, LV_SYMBOL_LEFT, back_pressed);
-    lv_obj_set_height(b, 28);
-    lv_obj_align(b, LV_ALIGN_LEFT_MID, 12, 0);
+    const bool small = SCREEN_H < 300;
+    lv_obj_t *b = ui_button(s->bar, small ? 32 : 40, LV_SYMBOL_LEFT, back_pressed);
+    lv_obj_set_height(b, small ? 22 : 28);
+    lv_obj_align(b, LV_ALIGN_LEFT_MID, small ? 8 : 12, 0);
 }
 
 lv_obj_t *ui_bar(lv_obj_t *part) { return screen_of(part)->bar; }
 
+void ui_set_rebuild(bool on) { rebuilding = on; }
+
+void ui_resolution_changed(void) {
+    if (toast) lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -UI_HINT - (SCREEN_H < 300 ? 6 : 12));
+}
+
 void ui_show(lv_obj_t *part, bool forward) {
     screen_t *s = screen_of(part);
     lv_obj_t *old = lv_screen_active();
-    const bool first = lv_obj_get_user_data(old) == NULL;
+    const bool first = lv_obj_get_user_data(old) == NULL || rebuilding;
     if (s->clock) add_back_button(part);
     if (!s->usual_hint[0]) {
         lv_snprintf(s->usual_hint, sizeof s->usual_hint, lv_group_get_obj_count(s->group) > 1
@@ -241,7 +250,7 @@ void ui_show(lv_obj_t *part, bool forward) {
     lv_label_set_text(s->hint, s->usual_hint);
     if (lv_group_get_obj_count(s->group) > 0) lv_group_focus_obj(lv_group_get_obj_by_index(s->group, 0));
     lv_obj_t *scr = lv_obj_get_screen(part);
-    if (first) { lv_screen_load(scr); lv_obj_delete(old); }
+    if (first) { lv_screen_load(scr); if (old && old != scr) lv_obj_delete(old); }
     else lv_screen_load_anim(scr, forward ? LV_SCR_LOAD_ANIM_MOVE_LEFT : LV_SCR_LOAD_ANIM_MOVE_RIGHT, 180, 0, true);
     ui_tick();
 }
@@ -266,9 +275,19 @@ lv_obj_t *ui_selected(void) {
     return s ? lv_group_get_focused(s->group) : NULL;
 }
 
-void ui_select(lv_obj_t *obj) { if (obj) lv_group_focus_obj(obj); }
+void ui_select(lv_obj_t *obj) {
+    if (!obj) return;
+    lv_group_focus_obj(obj);
+    lv_obj_scroll_to_view_recursive(obj, LV_ANIM_OFF);
+}
 
-void ui_select_next(void) { screen_t *s = current(); if (s) lv_group_focus_next(s->group); }
+void ui_select_next(void) {
+    screen_t *s = current();
+    if (!s) return;
+    lv_group_focus_next(s->group);
+    lv_obj_t *o = lv_group_get_focused(s->group);
+    if (o) lv_obj_scroll_to_view_recursive(o, LV_ANIM_OFF);
+}
 
 /* The nearest one in this direction; rather one that is straight ahead */
 bool ui_select_towards(int dx, int dy) {

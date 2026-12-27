@@ -42,6 +42,7 @@ extern const int home_app_count, lab_app_count;
 
 void apps_start(void);
 void app_open(const app_t *app);
+void app_reopen(void);                  /* rebuild the active screen (e.g. after resolution change) */
 const app_t *app_find(const char *id);  /* NULL: there is none */
 const app_t *app_current(void);         /* NULL: the home screen */
 void app_key(app_key_t key);

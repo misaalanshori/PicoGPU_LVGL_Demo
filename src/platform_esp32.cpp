@@ -1,6 +1,8 @@
 // The ESP32-S3 side of platform.h, and the Arduino entry points.
 #include "platform.h"
 #include "app.h"
+#include "display_profiles.h"
+#include "settings.h"
 
 #include <Arduino.h>
 #include <Preferences.h>
@@ -110,25 +112,74 @@ static void save_settings(void) {
 // ---------------------------------------------------------------------------
 static const lv_picogpu_port_t *s_port;
 static bool s_borrowed; // LVGL does not use the GPU at the moment
+static int s_screen_w = 848, s_screen_h = 480;
+static bool s_has_sound = true;
+
+int platform_screen_w(void) { return s_screen_w; }
+int platform_screen_h(void) { return s_screen_h; }
+
+static lv_picogpu_config_t make_display_config(const display_profile_t *p) {
+    uint8_t fmt = 0;
+    uint16_t count = 0;
+    const uint16_t *pal = display_palette_for(p->bits, settings.dark, &fmt, &count);
+    lv_picogpu_config_t config = {};
+    config.profile = p->id;
+    config.hor_res = p->w;
+    config.ver_res = p->h;
+    config.surface_size = 0;
+    config.reserve = p->has_sound ? SOUND_BUFFER : 0;
+    config.dither = settings.dither;
+    config.allow_tearing = false;
+    config.pixel_format = fmt;
+    config.palette = pal;
+    config.palette_size = count;
+    return config;
+}
 
 bool platform_display(void) {
     const lv_picogpu_esp32_config_t wiring = LV_PICOGPU_ESP32_CONFIG_DEFAULT();
-    const lv_picogpu_config_t config = {
-        .profile = GPU_PROFILE_640x480_SINGLE,
-        .hor_res = SCREEN_W,
-        .ver_res = SCREEN_H,
-        .surface_size = 0,
-        .reserve = SOUND_BUFFER,
-        .dither = false,
-        .allow_tearing = false,
-    };
+    const display_profile_t *p = display_profile_find(settings.profile);
+    if (!p) p = display_profile_find(DISPLAY_DEFAULT_PROFILE);
+    const lv_picogpu_config_t config = make_display_config(p);
     s_port = lv_picogpu_esp32_init(&wiring);
     if (!s_port || !lv_picogpu_create(s_port, &config)) {
         printf("[main] ERROR: no PicoGPU found!\r\n");
         return false;
     }
-    printf("[main] PicoGPU ready, SPI at %.1f MHz\r\n", lv_picogpu_esp32_clock() / 1e6);
+    s_screen_w = p->w;
+    s_screen_h = p->h;
+    s_has_sound = p->has_sound;
+    printf("[main] PicoGPU ready, SPI at %.1f MHz, profile 0x%02X (%dx%d %dbpp)\r\n",
+           lv_picogpu_esp32_clock() / 1e6, (unsigned)p->id, p->w, p->h, (int)p->bits);
     return true;
+}
+
+static void start_sound(void);
+static uint32_t s_capacity;
+
+bool platform_set_profile(uint8_t profile_id) {
+    const display_profile_t *p = display_profile_find(profile_id);
+    if (!p) return false;
+    const lv_picogpu_config_t config = make_display_config(p);
+    if (!lv_picogpu_reconfigure(&config)) return false;
+    s_screen_w = p->w;
+    s_screen_h = p->h;
+    s_has_sound = p->has_sound;
+    lv_picogpu_lock();
+    if (s_has_sound) start_sound();
+    else s_capacity = 0;
+    lv_picogpu_unlock();
+    printf("[display] switched to profile 0x%02X (%s)\r\n", (unsigned)p->id, p->label);
+    return true;
+}
+
+void platform_update_palette(bool dark) {
+    const display_profile_t *p = display_profile_find(settings.profile);
+    if (!p) return;
+    uint8_t fmt = 0;
+    uint16_t count = 0;
+    const uint16_t *pal = display_palette_for(p->bits, dark, &fmt, &count);
+    if (pal) lv_picogpu_set_palette(pal, count);
 }
 
 uint32_t platform_video_frames(void) { return lv_picogpu_esp32_frame_count(); }
@@ -152,7 +203,7 @@ void platform_gpu_stats(platform_gpu_stats_t *stats) {
 #define CLOCK_ERROR 16 // samples per second that the two crystals may differ, and more
 
 static void (*s_fill)(void);
-static uint32_t s_capacity, s_queued; // samples in the GPU's buffer: at most, at s_since
+static uint32_t s_queued;             // samples in the GPU's buffer: at most, at s_since
 static int64_t s_since;               // microseconds
 static uint32_t s_underruns;
 static uint32_t s_least = UINT32_MAX; // that were left when the GPU was asked
@@ -206,7 +257,7 @@ static void audio_task(void *) {
         if (i % 200 == 0) {
             lv_picogpu_lock();
             ask_gpu();
-            if (!s_capacity && !s_borrowed && gpu_get_profile() != 0xFF) start_sound(); // the start, or the GPU was reset
+            if (!s_capacity && !s_borrowed && s_has_sound && gpu_get_profile() != 0xFF) start_sound(); // the start, or the GPU was reset
             lv_picogpu_unlock();
         }
         s_fill();
@@ -233,7 +284,8 @@ void platform_gpu_take(void) {
 void platform_gpu_give_back(void) {
     lv_picogpu_lock();
     s_borrowed = false;
-    if (lv_picogpu_resume()) start_sound();
+    if (lv_picogpu_resume() && s_has_sound) start_sound();
+    else if (!s_has_sound) s_capacity = 0;
     lv_picogpu_unlock();
 }
 
