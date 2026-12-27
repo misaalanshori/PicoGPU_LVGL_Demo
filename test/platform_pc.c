@@ -2,8 +2,10 @@
  * with the remote, and with the serial port. Time only passes when the program asks
  * for it, so both renderers get exactly the same input. */
 #include "app.h"
+#include "display_profiles.h"
 #include "platform.h"
 #include "remote.h"
+#include "settings.h"
 #include "ui.h"
 #include "gpu.h"
 #include "gpu_driver.h"
@@ -43,7 +45,41 @@ void platform_save(const char *key, int value) {
 }
 
 /* The demos of the lab always use the PC's GPU, also when LVGL draws by itself */
-bool platform_display(void) { host_display(); return true; }
+static int cur_w = 848, cur_h = 480;
+int platform_screen_w(void) { return cur_w; }
+int platform_screen_h(void) { return cur_h; }
+bool platform_display(void) {
+    const display_profile_t *p = display_profile_find(settings.profile);
+    if (!p) p = display_profile_find(DISPLAY_DEFAULT_PROFILE);
+    cur_w = p->w;
+    cur_h = p->h;
+    host_display();
+    return true;
+}
+bool platform_set_profile(uint8_t profile_id) {
+    const display_profile_t *p = display_profile_find(profile_id);
+    if (!p) return false;
+    uint8_t fmt = 0;
+    uint16_t count = 0;
+    const uint16_t *pal = display_palette_for(p->bits, settings.dark, &fmt, &count);
+    const lv_picogpu_config_t config = {
+        .profile = p->id, .hor_res = p->w, .ver_res = p->h,
+        .reserve = p->has_sound ? SOUND_BUFFER : 0, .dither = settings.dither,
+        .pixel_format = fmt, .palette = pal, .palette_size = count,
+    };
+    if (!host_reconfigure(&config)) return false;
+    cur_w = p->w;
+    cur_h = p->h;
+    return true;
+}
+void platform_update_palette(bool dark) {
+    const display_profile_t *p = display_profile_find(settings.profile);
+    if (!p || !host_gpu) return;
+    uint8_t fmt = 0;
+    uint16_t count = 0;
+    const uint16_t *pal = display_palette_for(p->bits, dark, &fmt, &count);
+    if (pal) lv_picogpu_set_palette(pal, count);
+}
 uint32_t platform_video_frames(void) { return (uint32_t)(now_us * 60 / 1000000); }
 uint32_t platform_video_time_us(void) { return (uint32_t)(now_us - now_us % 16667); }
 void platform_set_dither(bool on) { (void)on; }
@@ -124,6 +160,63 @@ int main(int argc, char **argv) {
     visit("settings");                show("settings");
     tell("key down"); tell("key right"); tell("volume 30"); show("settings-changed");
     if (!strstr(state, "\"music\":1,\"volume\":30,")) { printf("wrong state: %s\n", state); exit(1); }
+
+    /* Display settings page: navigate via Settings -> Display, test all 32 profiles,
+     * 15s auto-revert, Back revert, and explicit Keep confirmation. */
+    tell("key down"); tell("key down"); tell("key down"); tell("key ok"); run(400);
+    expect("display");                show("display");
+
+    /* Try switching to 640x360 and wait 16s without confirming -> must auto-revert to 848x480 */
+    tell("profile 0x04"); run(200);
+    if (settings.profile != GPU_PROFILE_640x360_SINGLE || !settings_profile_confirming()) {
+        printf("profile preview did not start\n"); exit(1);
+    }
+    if (platform_load("profile", 0) != 0) { printf("unconfirmed profile was saved to flash\n"); exit(1); }
+    run(15200);
+    if (settings.profile != DISPLAY_DEFAULT_PROFILE || settings_profile_confirming()) {
+        printf("profile did not auto-revert after 15s (profile=0x%02X)\n", settings.profile); exit(1);
+    }
+    show("display-reverted");
+
+    /* Try switching and pressing Back -> immediate revert */
+    tell("profile 0x02"); run(200);
+    if (settings.profile != GPU_PROFILE_640x480_SINGLE || !settings_profile_confirming()) {
+        printf("profile 0x02 preview failed\n"); exit(1);
+    }
+    tell("key back"); run(200);
+    if (settings.profile != DISPLAY_DEFAULT_PROFILE || settings_profile_confirming()) {
+        printf("Back did not revert profile\n"); exit(1);
+    }
+
+    /* Try switching and pressing Keep -> persists to flash */
+    tell("profile 0x04"); run(200);
+    tell("key right"); tell("key ok"); run(200);
+    if (settings.profile != GPU_PROFILE_640x360_SINGLE || settings_profile_confirming()) {
+        printf("Keep did not confirm profile\n"); exit(1);
+    }
+    if (platform_load("profile", 0) != GPU_PROFILE_640x360_SINGLE) {
+        printf("confirmed profile was not saved\n"); exit(1);
+    }
+
+    /* Switch through EVERY SINGLE ONE of the 32 profiles and render a frame to prove all work */
+    for (int i = 0; i < display_profile_count; i++) {
+        char cmd[32];
+        snprintf(cmd, sizeof cmd, "profile 0x%02X", (unsigned)display_profiles[i].id);
+        tell(cmd);
+        run(80);
+        if (settings.profile != display_profiles[i].id) {
+            printf("profile 0x%02X (%s) failed!\n", (unsigned)display_profiles[i].id, display_profiles[i].label);
+            exit(1);
+        }
+    }
+    /* Return to default 848x480 and confirm */
+    tell("profile 0x06"); run(100);
+    tell("profile keep"); run(200);
+    if (settings.profile != DISPLAY_DEFAULT_PROFILE || cur_w != 848 || cur_h != 480) {
+        printf("failed to return to default profile\n"); exit(1);
+    }
+    tell("key back"); run(400); expect("settings");
+
     tell("dark 0"); run(100);         show("settings-light");
     visit("system");                  show("system-light");
     visit("clock");                   show("clock-light");
