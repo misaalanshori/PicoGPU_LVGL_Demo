@@ -31,9 +31,11 @@ void visual_open(const app_t *app) {
     lv_obj_t *part = ui_screen(app);
     img_water = lv_image_create(part);
     lv_image_set_src(img_water, &picture);
-    lv_obj_set_size(img_water, WATER_W * 5, WATER_H * 5);
+    int w = PART_W, h = w * WATER_H / WATER_W;
+    if (h > PART_H) { h = PART_H; w = h * WATER_W / WATER_H; }
+    lv_obj_set_size(img_water, w, h);
     lv_image_set_inner_align(img_water, LV_IMAGE_ALIGN_STRETCH);
-    lv_obj_set_pos(img_water, 0, (PART_H - WATER_H * 5) / 2);
+    lv_obj_center(img_water);
     ui_show(part, true);
 }
 

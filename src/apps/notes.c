@@ -6,12 +6,13 @@
 static lv_obj_t *paper;
 
 void notes_open(const app_t *app) {
-    lv_obj_t *part = ui_screen(app), *card = ui_card(part, 16, 12, PART_W - 32, PART_H - 24);
+    const int pad = PART_H < 240 ? 8 : 16;
+    lv_obj_t *part = ui_screen(app), *card = ui_card(part, pad, pad / 2, PART_W - 2 * pad, PART_H - pad);
     paper = lv_textarea_create(card);
     lv_obj_remove_style_all(paper);
-    lv_obj_set_pos(paper, 16, 16);
-    lv_obj_set_size(paper, PART_W - 64, PART_H - 56);
-    lv_obj_set_style_text_font(paper, &lv_font_montserrat_18, 0);
+    lv_obj_set_pos(paper, pad, pad);
+    lv_obj_set_size(paper, PART_W - 4 * pad, PART_H - 3 * pad);
+    lv_obj_set_style_text_font(paper, PART_H < 240 ? &lv_font_montserrat_14 : &lv_font_montserrat_18, 0);
     lv_obj_add_style(paper, &ui_muted_style, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_add_style(paper, &ui_cursor_style, LV_PART_CURSOR);
     lv_textarea_set_placeholder_text(paper, "Type with the web remote or in the serial monitor");
