@@ -28,5 +28,7 @@ exe = harness.build("demo", a.lvgl, a.picogpu, ROOT / "include", sorted(sources)
                     flags=[f"-I{src}", "-DHOST_HEIGHT=480"], cpp=["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"])
 # The moving pictures are stretched to five times their size. LVGL's result depends a
 # little on the size of its buffer there.
-ok = harness.compare(exe, {k: (2500, 80) for k in ("water", "landscape", "raytracer", "pipes")}, shots=a.shots, H=480)
+limits = {k: (2500, 80) for k in ("water", "landscape", "raytracer", "pipes")}
+limits["system"] = (60, 400)  # shows how much memory LVGL has left, which can be 1 KB more or less
+ok = harness.compare(exe, limits, shots=a.shots, H=480)
 sys.exit(not ok)
