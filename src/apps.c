@@ -3,6 +3,7 @@
 #include "apps/apps.h"
 #include "audio.h"
 #include "clock.h"
+#include "display_profiles.h"
 #include "remote.h"
 #include "settings.h"
 #include "ui.h"
@@ -52,8 +53,14 @@ const app_t lab_apps[] = {
 };
 const int lab_app_count = sizeof lab_apps / sizeof lab_apps[0];
 
+const app_t display_app = {
+    "display", "Display", "Screen profile", LV_SYMBOL_VIDEO, 0x0080C0,
+    .open = display_app_open, .close = display_app_close, .tick = display_app_tick, .key = display_app_key,
+};
+
 static const app_t *current;
-static bool from_lab;    /* where "back" goes */
+static bool from_lab;      /* where "back" goes */
+static bool from_settings;
 static bool changed = true;
 
 static bool in_lab(const app_t *app) { return app >= lab_apps && app < lab_apps + lab_app_count; }
@@ -64,6 +71,7 @@ void app_changed(void) { changed = true; }
 const app_t *app_find(const char *id) {
     for (int i = 0; i < home_app_count; i++) if (strcmp(home_apps[i].id, id) == 0) return &home_apps[i];
     for (int i = 0; i < lab_app_count; i++) if (strcmp(lab_apps[i].id, id) == 0) return &lab_apps[i];
+    if (strcmp(display_app.id, id) == 0) return &display_app;
     return NULL;
 }
 
@@ -75,20 +83,38 @@ static void leave(void) {
 
 void app_open(const app_t *app) {
     if (app == current && app->open != scene_open) return;
+    if (settings_profile_confirming() && app != &display_app) settings_revert_profile();
     /* One demo of the lab follows the other without LVGL in between */
     const bool stay = current && current->open == scene_open && app->open == scene_open;
     const bool slideshow = app->arg == SLIDESHOW;
+    const bool was_settings = current && strcmp(current->id, "settings") == 0;
     if (slideshow) app = &lab_apps[0];
     if (!stay || slideshow) lab_set_auto(slideshow);
-    if (!stay) { leave(); from_lab = !slideshow && in_lab(app); }
+    if (!stay) {
+        leave();
+        from_lab = !slideshow && in_lab(app);
+        from_settings = (app == &display_app && was_settings);
+    }
     current = app;
     app->open(app);
     printf("[app] %s\r\n", app->id);
     changed = true;
 }
 
+void app_reopen(void) {
+    ui_set_rebuild(true);
+    if (current) {
+        if (current->close) current->close();
+        current->open(current);
+    } else {
+        home_open(NULL);
+    }
+    ui_set_rebuild(false);
+}
+
 static void go_home(const app_t *selected) {
     leave();
+    from_lab = from_settings = false;
     home_open(selected);
     printf("[app] home\r\n");
     changed = true;
@@ -97,6 +123,19 @@ static void go_home(const app_t *selected) {
 void app_key(app_key_t key) {
     const app_t *const app = current;
     changed = true;
+    if (settings_profile_confirming()) {
+        if (key == KEY_BACK) {
+            sfx_play(SFX_BACK);
+            settings_revert_profile();
+            return;
+        }
+        if (key == KEY_HOME) {
+            settings_revert_profile();
+            sfx_play(SFX_BACK);
+            go_home(app_find("settings"));
+            return;
+        }
+    }
     if (key == KEY_HOME || (key == KEY_BACK && app)) {
         if (!app) return;
         sfx_play(SFX_BACK);
@@ -107,8 +146,14 @@ void app_key(app_key_t key) {
             from_lab = false;
             lab_open(current);
             printf("[app] lab\r\n");
+        } else if (key == KEY_BACK && from_settings) {
+            leave();
+            current = app_find("settings");
+            from_settings = false;
+            settings_open(current);
+            printf("[app] settings\r\n");
         } else {
-            go_home(in_lab(app) ? app_find("lab") : app);
+            go_home(in_lab(app) ? app_find("lab") : (app == &display_app ? app_find("settings") : app));
         }
         return;
     }
@@ -159,6 +204,16 @@ void app_command(const char *line) {
         settings_set_dark(number != 0);
     } else if (strcmp(word, "dither") == 0) {
         settings_set_dither(number != 0);
+    } else if (strcmp(word, "profile") == 0) {
+        if (strcmp(rest, "keep") == 0) settings_confirm_profile();
+        else if (strcmp(rest, "revert") == 0) settings_revert_profile();
+        else {
+            const uint8_t id = (uint8_t)strtol(rest, NULL, 0);
+            if (display_profile_find(id)) {
+                if (current != &display_app) app_open(&display_app);
+                settings_try_profile(id);
+            }
+        }
     } else if (strcmp(word, "auto") == 0) {
         lab_set_auto(number != 0);
     } else if (strcmp(word, "time") == 0) {
@@ -184,12 +239,12 @@ static const char *list_as_json(void) {
 }
 
 static void publish(void) {
-    char json[320];
+    char json[384];
     const app_t *a = current;
     clock_time_t t;
-    snprintf(json, sizeof json, "{\"app\":\"%s\",\"name\":\"%s\",\"action\":\"%s\",\"types\":%d,\"music\":%d,\"volume\":%d,\"dark\":%d,\"dither\":%d,\"auto\":%d,\"clock\":%d}",
+    snprintf(json, sizeof json, "{\"app\":\"%s\",\"name\":\"%s\",\"action\":\"%s\",\"types\":%d,\"music\":%d,\"volume\":%d,\"dark\":%d,\"dither\":%d,\"profile\":%u,\"confirming\":%d,\"auto\":%d,\"clock\":%d}",
              a ? a->id : "", a ? a->name : "Home", a && a->action ? a->action : "", a && a->type, settings.music, settings.volume,
-             settings.dark, settings.dither, lab_auto(), clock_now(&t));
+             settings.dark, settings.dither, (unsigned)settings.profile, settings_profile_confirming(), lab_auto(), clock_now(&t));
     remote_publish(json);
 }
 
@@ -200,6 +255,7 @@ void apps_start(void) {
 
 void app_tick(void) {
     static uint32_t slow;
+    settings_background();
     if (current && current->tick && !current->fast) current->tick();
     if (!current) home_tick();
     if (++slow % 10 == 0) ui_tick();

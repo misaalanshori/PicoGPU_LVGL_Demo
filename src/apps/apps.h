@@ -25,6 +25,12 @@ void settings_close(void);
 void settings_tick(void);
 bool settings_key(app_key_t key);
 
+extern const app_t display_app;
+void display_app_open(const app_t *app);
+void display_app_close(void);
+void display_app_tick(void);
+bool display_app_key(app_key_t key);
+
 void system_open(const app_t *app);
 void system_close(void);
 void system_tick(void);
