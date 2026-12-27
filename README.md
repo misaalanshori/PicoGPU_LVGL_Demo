@@ -108,6 +108,10 @@ SDK, then `lv_picogpu_resume()`. That is why the monitor goes dark for a moment 
 enter or leave the lab. Sound goes on, except in the script demo, which needs the memory
 for itself.
 
+LVGL's most used functions run from RAM instead of flash, which makes it about twice as fast.
+`custom_fast_code` in `platformio.ini` says how many KB of them. More than 24 would leave too
+little for the Wi-Fi.
+
 | Folder | Contents |
 |---|---|
 | `src/apps.c` | The list of apps, what keys do, the commands |

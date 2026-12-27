@@ -27,6 +27,7 @@
 #define LV_DRAW_BUF_ALIGN                       4
 #define LV_DRAW_TRANSFORM_USE_MATRIX            0
 #define LV_DRAW_LAYER_SIMPLE_BUF_SIZE    (24 * 1024)
+#define LV_OBJ_STYLE_CACHE               1      /* 8 bytes per widget, and less searching */
  
 #define LV_USE_ASSERT_NULL      1
 #define LV_USE_ASSERT_MALLOC    1
