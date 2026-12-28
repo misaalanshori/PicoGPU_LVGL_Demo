@@ -2,7 +2,7 @@
 
 A small desktop with apps, sound and a web remote. It runs on an ESP32-S3 and shows its
 picture on an HDMI monitor through a [PicoGPU](https://github.com/misaalanshori/PicoGPU).
-The user interface is made with [LVGL](https://lvgl.io); `PicoGPU_LVGL_Driver` turns its
+The user interface is made with [LVGL](https://lvgl.io); [PicoGPU_LVGL_Driver](https://github.com/misaalanshori/PicoGPU_LVGL_Driver) turns its
 drawing into commands for the GPU.
 
 ![The home screen: time, a QR code for the web remote, and the apps](docs/home.png)
@@ -69,7 +69,7 @@ same commands, except while the notes are open.
 
 You need the [boards and wires of PicoGPU](https://github.com/misaalanshori/PicoGPU/blob/main/RUNNING.md#3-run-it-on-the-boards)
 with firmware 1.4.0 or newer, [PlatformIO](https://platformio.org), and
-`PicoGPU_LVGL_Driver` next to this folder.
+[PicoGPU_LVGL_Driver](https://github.com/misaalanshori/PicoGPU_LVGL_Driver) next to this folder.
 
 For the web remote, tell it your Wi-Fi (2.4 GHz). Git ignores the new file, so your
 password stays with you:
@@ -126,7 +126,7 @@ little for the Wi-Fi.
 **A new app** is a line in `src/apps.c` with the functions to open and close it. It shows
 up on the home screen and on the web page.
 
-This program began as an exact port of the `LVGL_HDMI` branch of PicoGPU, where LVGL ran
+This program began as an exact port of the [`LVGL_HDMI` branch of PicoGPU](https://github.com/misaalanshori/PicoGPU/tree/LVGL_HDMI), where LVGL ran
 on the Pico 2 itself. The history still has that version.
 
 ## Tests
@@ -160,5 +160,14 @@ python test/remote.py
 With the `board_test` program, `--drop` also cuts the Wi-Fi: the board has to come back
 by itself.
 
-The first test needs what the test in `PicoGPU_LVGL_Driver` needs and one build of this
+The first test needs what the test in [PicoGPU_LVGL_Driver](https://github.com/misaalanshori/PicoGPU_LVGL_Driver#test) needs and one build of this
 project, the second one `pip install pyserial`, the last one nothing.
+
+## Related Repositories
+
+| Repository | Description |
+|---|---|
+| [PicoGPU](https://github.com/misaalanshori/PicoGPU) | RP2350 GPU coprocessor firmware, host SDK, and PC timing simulator |
+| [PicoGPU_LVGL_Driver](https://github.com/misaalanshori/PicoGPU_LVGL_Driver) | LVGL 9.5 display and draw driver backed by PicoGPU |
+| [PicoGPU_Demo](https://github.com/misaalanshori/PicoGPU_Demo) | Standalone ESP32-S3 demo of all 18 GPU Lab scenes and command benchmarks |
+| [pico_hdmi](https://github.com/misaalanshori/pico_hdmi) | RP2350 HSTX DVI/HDMI output library used by PicoGPU |
